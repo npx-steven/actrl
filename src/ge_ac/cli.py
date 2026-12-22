@@ -8,7 +8,7 @@ import aiohttp
 from gehomesdk import GeException
 
 from ge_ac.accounts import account_from_env
-from ge_ac.controller import AcController, LoginRequiredError, MODES, FAN_SPEEDS
+from ge_ac.controller import AcController, CommandRejectedError, LoginRequiredError, MODES, FAN_SPEEDS
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ac", description="Control GE Air Conditioner")
@@ -55,9 +55,13 @@ async def run(args: argparse.Namespace) -> None:
                 print(json.dumps(asdict(status)))
             else:
                 power = "On" if status.power else "Off"
+                target, room = (
+                    "not reported" if t is None else f"{t}°F"
+                    for t in (status.target_temp, status.room_temp)
+                )
                 print(
                     f"power: {power} · mode: {status.mode} · fan speed: {status.fan_speed} · "
-                    f"target {status.target_temp}°F · room {status.room_temp}°F"
+                    f"target {target} · room {room}"
                 )
 
         elif args.command == "power":
@@ -86,7 +90,14 @@ def main() -> None:
     except LoginRequiredError as e:
         print(f"Error: {e}. Run: ac login", file=sys.stderr)
         sys.exit(1)
-    except (ValueError, TimeoutError, ConnectionError, GeException, aiohttp.ClientError) as e:
+    except (
+        ValueError,
+        TimeoutError,
+        ConnectionError,
+        CommandRejectedError,
+        GeException,
+        aiohttp.ClientError,
+    ) as e:
         print(f"Error: {str(e) or type(e).__name__}", file=sys.stderr)
         sys.exit(1)
 

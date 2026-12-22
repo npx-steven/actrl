@@ -278,8 +278,9 @@ class AcMenuApp(rumps.App):
             self.power.state = False
             return
 
-        self.title = f"{status.room_temp}°" if status.power else "AC off"
-        self.info.title = f"Room {status.room_temp}°F · Target {status.target_temp}°F"
+        room = f"{'—' if status.room_temp is None else status.room_temp}°"
+        self.title = room if status.power else "AC off"
+        self.info.title = f"Room {room}F · Target {status.target_temp}°F"
         self.power.state = status.power
         for items, current in (
             (self.temp_items, status.target_temp),
