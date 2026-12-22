@@ -1,7 +1,6 @@
 """Account storage. The password must never be saved."""
 
 import json
-import sys
 
 import keyring
 import pytest
@@ -76,12 +75,3 @@ def test_account_from_env_names_what_is_missing(cli_env, monkeypatch, name):
     with pytest.raises(ValueError, match=name) as error:
         accounts.account_from_env()
     assert PASSWORD not in str(error.value)
-
-
-def test_each_packaged_program_has_its_own_login(monkeypatch):
-    assert accounts._service() == "ge-ac"
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", "/Applications/AC Menu.app/Contents/MacOS/AC Menu")
-    assert accounts._service() == "AC Menu"
-    monkeypatch.setattr(sys, "executable", "/Applications/AC Control.app/Contents/Resources/ac-helper/ac-helper")
-    assert accounts._service() == "AC Control"

@@ -1,6 +1,6 @@
 """Who to log in as, and the saved login in the macOS Keychain.
 
-The CLI reads the account from .env. The menu bar app asks for it and saves the
+The CLI reads the account from .env. The Mac app asks for it, and its helper saves the
 email, region and GE's refresh token. The password is never saved.
 """
 
@@ -9,27 +9,14 @@ import logging
 import os
 import sys
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import keyring
 from dotenv import load_dotenv
 from keyring.errors import KeyringError, PasswordDeleteError
 
-
-
-def _service() -> str:
-    """The name of our Keychain entries.
-
-    Each packaged program gets its own: macOS asks for permission when one
-    program reads Keychain items that another one created, and logging out of
-    one app shouldn't log out the other.
-    """
-    if not getattr(sys, "frozen", False):
-        return "ge-ac"
-    return "AC Control" if Path(sys.executable).name == "ac-helper" else "AC Menu"
-
-
-SERVICE = _service()
+# The packaged app gets its own entries: macOS asks for permission when one
+# program reads Keychain items that another one created.
+SERVICE = "AC Control" if getattr(sys, "frozen", False) else "ge-ac"
 ACCOUNT_KEY = "account"
 
 _LOGGER = logging.getLogger(__name__)

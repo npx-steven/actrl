@@ -1,4 +1,4 @@
-# PyInstaller recipe for the helper inside "AC Control.app". Run packaging/build-app.sh instead.
+# PyInstaller recipe for the helper inside "AC Control.app". Run packaging/build.sh instead.
 from pathlib import Path
 
 root = Path(SPECPATH).parent
