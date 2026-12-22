@@ -4,6 +4,7 @@ struct TemperatureCard: View {
     let model: AppModel
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var bumps = 0
 
     var body: some View {
@@ -25,7 +26,7 @@ struct TemperatureCard: View {
                         .opacity(model.shownTarget == nil ? 0 : 1)
                         .alignmentGuide(.trailing) { $0[.leading] }
                 }
-                .opacity(model.isTargetLocked || model.shownTarget == nil ? Theme.Opacity.locked : 1)
+                .opacity(model.isTargetLocked || model.shownTarget == nil ? Theme.Opacity.locked(contrast) : 1)
                 .animation(Theme.Motion.lock, value: model.isTargetLocked)
                 .modifier(Bump(trigger: bumps))
                 .accessibilityElement()
@@ -43,6 +44,10 @@ struct TemperatureCard: View {
                 icon: .plus, label: "Raise temperature", reason: reason(toLower: false),
                 tagAlignment: .topTrailing, step: { step(1) }, onHold: model.holdTarget
             )
+        }
+        .onKeyPress(keys: [.upArrow, .rightArrow, .downArrow, .leftArrow], phases: [.down, .repeat]) { press in
+            _ = step(press.key == .upArrow || press.key == .rightArrow ? 1 : -1)
+            return .handled
         }
         .padding(.horizontal, 15)
         .frame(height: Theme.Size.temperatureCard)

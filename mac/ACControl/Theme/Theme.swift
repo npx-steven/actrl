@@ -9,9 +9,9 @@ enum Theme {
         static let raisedStrong = Color.white.opacity(0.07)
         static let disabledFill = Color.white.opacity(0.025)
 
-        static let borderSubtle = Color.white.opacity(0.09)
-        static let borderMedium = Color.white.opacity(0.12)
-        static let borderStrong = Color.white.opacity(0.14)
+        static let borderSubtle = white(0.09, increasedContrast: 0.14)
+        static let borderMedium = white(0.12, increasedContrast: 0.18)
+        static let borderStrong = white(0.14, increasedContrast: 0.24)
         static let divider = Color.white.opacity(0.07)
         static let avatar = Color.white.opacity(0.10)
         static let focusRing = Color.white.opacity(0.18)
@@ -37,6 +37,15 @@ enum Theme {
         static let switchOff = Color.white.opacity(0.16)
         static let tooltip = Color(hex: 0x26262A).opacity(0.97)
         static let glow = Color(hex: 0xC8CCD6)
+
+        /// Stronger when Increase Contrast is on in System Settings.
+        private static func white(_ opacity: Double, increasedContrast: Double) -> Color {
+            Color(nsColor: NSColor(name: nil) { appearance in
+                let isIncreased = appearance.bestMatch(from: [.darkAqua, .accessibilityHighContrastDarkAqua])
+                    == .accessibilityHighContrastDarkAqua
+                return NSColor(white: 1, alpha: isIncreased ? increasedContrast : opacity)
+            })
+        }
     }
 
     enum Fonts {
@@ -97,8 +106,8 @@ enum Theme {
     }
 
     enum Opacity {
-        static let off = 0.5
-        static let locked = 0.3
+        static func off(_ contrast: ColorSchemeContrast) -> Double { contrast == .increased ? 0.7 : 0.5 }
+        static func locked(_ contrast: ColorSchemeContrast) -> Double { contrast == .increased ? 0.45 : 0.3 }
         static let disabledGlyph = 0.35
         static let grain = 0.08
     }

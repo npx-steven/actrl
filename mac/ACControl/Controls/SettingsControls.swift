@@ -20,10 +20,11 @@ struct SwitchStyle: ToggleStyle {
                         .offset(x: configuration.isOn ? 16 : 2)
                         .animation(reduceMotion ? nil : Theme.Motion.switchKnob, value: configuration.isOn)
                 }
+                .contentShape(.rect.inset(by: -4))
+                .contentShape(.focusEffect, .capsule)
         }
         .buttonStyle(PlainStyle())
         .opacity(isEnabled ? 1 : 0.5)
-        .contentShape(.rect.inset(by: -4))
         .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
     }
 }
@@ -63,6 +64,7 @@ private struct SettingsButton<Label: View>: View {
                         .fill(Theme.Colors.focusRing).padding(-3)
                 }
             }
+            .contentShape(.focusEffect, .rect(cornerRadius: Theme.Radius.button))
             .opacity(isEnabled ? 1 : 0.5)
             .onHover { isHovered = $0 }
     }
@@ -79,24 +81,23 @@ struct SegmentedChoice<Choice: Hashable>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: Theme.Space.segments) {
-            ForEach(choices, id: \.self) { choice in
-                let isSelected = choice == selection
-                Button { selection = choice } label: {
-                    Text(title(choice))
-                        .font(Theme.Fonts.small)
-                        .trimmedToCapitals(fontSize: Theme.Fonts.smallSize)
-                        .foregroundStyle(isSelected ? Theme.Colors.onAccent : Theme.Colors.textSecondary)
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .background(isSelected ? Theme.Colors.accent : .clear, in: .rect(cornerRadius: Theme.Radius.small))
-                        .contentShape(.rect)
-                        .animation(reduceMotion ? nil : Theme.Motion.segment, value: isSelected)
-                }
-                .buttonStyle(PlainStyle())
-                .accessibilityLabel(spokenTitle?(choice) ?? title(choice))
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+        ChoiceRow(items: choices, spacing: Theme.Space.segments, action: { selection = $0 }) { choice in
+            let isSelected = choice == selection
+            Button { selection = choice } label: {
+                Text(title(choice))
+                    .font(Theme.Fonts.small)
+                    .trimmedToCapitals(fontSize: Theme.Fonts.smallSize)
+                    .foregroundStyle(isSelected ? Theme.Colors.onAccent : Theme.Colors.textSecondary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 24)
+                    .background(isSelected ? Theme.Colors.accent : .clear, in: .rect(cornerRadius: Theme.Radius.small))
+                    .contentShape(.rect)
+                    .contentShape(.focusEffect, .rect(cornerRadius: Theme.Radius.small))
+                    .animation(reduceMotion ? nil : Theme.Motion.segment, value: isSelected)
             }
+            .buttonStyle(PlainStyle())
+            .accessibilityLabel(spokenTitle?(choice) ?? title(choice))
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
         .padding(3)
         .surface(Theme.Colors.raised, border: Theme.Colors.borderSubtle, radius: Theme.Radius.medium)

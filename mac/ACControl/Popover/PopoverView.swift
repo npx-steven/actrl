@@ -3,7 +3,12 @@ import SwiftUI
 struct PopoverView: View {
     let model: AppModel
     let picture: ACModel
+    var visit = PopoverVisit()
     var onSettings: () -> Void = {}
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @FocusState private var isPowerFocused: Bool
+    @State private var news = ConnectionNews()
 
     var body: some View {
         VStack(spacing: Theme.Space.sections) {
@@ -11,7 +16,7 @@ struct PopoverView: View {
             ACPicture(picture: picture, unit: model.pictureState.unit, isOn: model.isOn)
             controls
                 .compositingGroup()  // dims as one picture, so black text on white stays black
-                .opacity(model.isOn ? 1 : Theme.Opacity.off)
+                .opacity(model.isOn ? 1 : Theme.Opacity.off(contrast))
                 .disabled(!model.isReachable)
             StatusFooter(status: model.status, text: model.statusText, onSettings: onSettings)
         }
@@ -19,7 +24,16 @@ struct PopoverView: View {
         .frame(width: Theme.Size.popoverWidth)
         .background { PopoverSurface(isOn: model.isOn) }
         .environment(\.colorScheme, .dark)
+        .environment(\.isKeyboardDriven, visit.isByShortcut)
         .fixedSize()
+        .task(id: visit.isOpen) {  // after the button has learned that it takes focus
+            isPowerFocused = visit.isOpen && visit.isByShortcut
+        }
+        .onChange(of: model.connection, initial: true) {
+            if let text = news.text(for: model.connection), visit.isOpen {
+                AccessibilityNotification.Announcement(text).post()
+            }
+        }
     }
 
     private var header: some View {
@@ -39,8 +53,9 @@ struct PopoverView: View {
             )
             Spacer()
             PowerButton(isOn: model.isOn, action: model.togglePower)
+                .focused($isPowerFocused)
                 .disabled(!model.isReachable)
-                .opacity(model.isReachable ? 1 : Theme.Opacity.off)
+                .opacity(model.isReachable ? 1 : Theme.Opacity.off(contrast))
         }
     }
 
@@ -49,13 +64,10 @@ struct PopoverView: View {
             TemperatureCard(model: model).zIndex(1)  // its help tag covers its neighbors
             if let capabilities = model.capabilities {
                 ControlSection(title: "Mode") {
-                    HStack(spacing: Theme.Space.grid) {
-                        ForEach(capabilities.modes, id: \.self) { mode in
-                            ModeTile(
-                                mode: mode, isSelected: model.state.mode == mode,
-                                isPicked: model.pickedMode == mode
-                            ) { model.pick(mode) }
-                        }
+                    ChoiceRow(items: capabilities.modes, spacing: Theme.Space.grid, action: model.pick) { mode in
+                        ModeTile(
+                            mode: mode, isSelected: model.state.mode == mode, isPicked: model.pickedMode == mode
+                        ) { model.pick(mode) }
                     }
                 }
                 if !capabilities.fanSpeeds.isEmpty {
@@ -67,12 +79,10 @@ struct PopoverView: View {
                 }
                 if !capabilities.features.isEmpty {
                     ControlSection(title: "Features") {
-                        HStack(spacing: Theme.Space.grid) {
-                            ForEach(capabilities.features, id: \.self) { feature in
-                                FeatureChip(feature: feature, isOn: model.state.isOn(feature)) {
-                                    model.toggle(feature)
-                                }
-                            }
+                        ChoiceRow(
+                            items: capabilities.features, spacing: Theme.Space.grid, action: model.toggle
+                        ) { feature in
+                            FeatureChip(feature: feature, isOn: model.state.isOn(feature)) { model.toggle(feature) }
                         }
                     }
                 }

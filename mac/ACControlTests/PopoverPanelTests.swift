@@ -4,7 +4,7 @@ import Testing
 @testable import ACControl
 
 /// Runs the real panel on screen for a moment, with a simulated AC.
-@Suite(.serialized) struct PopoverPanelTests {
+extension OnScreenTests { @Suite struct PopoverPanelTests {
     private func makeModel(_ client: SimulatedClient) -> AppModel {
         AppModel(client: client, settings: freshSettings())
     }
@@ -114,4 +114,4 @@ import Testing
         await wait(200)
         #expect(client.commands.count == 5)
     }
-}
+}}

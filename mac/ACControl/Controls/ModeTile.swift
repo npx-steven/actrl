@@ -32,7 +32,7 @@ struct ModeTile: View {
                     .strokeBorder(isSelected ? Theme.Colors.accent : Theme.Colors.borderSubtle)
                     .animation(Theme.Motion.tileColor, value: isSelected)
             }
-            .contentShape(.rect(cornerRadius: Theme.Radius.tile))
+            .contentShape([.interaction, .focusEffect], .rect(cornerRadius: Theme.Radius.tile))
         }
         .buttonStyle(PressableStyle())
         .accessibilityAddTraits(isSelected ? .isSelected : [])

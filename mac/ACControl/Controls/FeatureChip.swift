@@ -21,7 +21,7 @@ struct FeatureChip: View {
                 border: isOn ? Theme.Colors.accent : Theme.Colors.borderSubtle, radius: Theme.Radius.large
             )
             .animation(Theme.Motion.chip, value: isOn)
-            .contentShape(.rect(cornerRadius: Theme.Radius.large))
+            .contentShape([.interaction, .focusEffect], .rect(cornerRadius: Theme.Radius.large))
         }
         .buttonStyle(PressableStyle())
         .help(feature.hint)

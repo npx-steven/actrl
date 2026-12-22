@@ -6,7 +6,7 @@ import Testing
 
 /// Shows the real Settings window for a moment, and saves pictures of it when
 /// TEST_RUNNER_SNAPSHOTS names a folder.
-@Suite(.serialized) struct SettingsWindowTests {
+extension OnScreenTests { @Suite struct SettingsWindowTests {
     private final class Center: NotificationCenterService {
         var current = NotificationPermission.allowed
         func permission() async -> NotificationPermission { current }
@@ -91,4 +91,4 @@ import Testing
         await eventually { window.attachedSheet == nil }
         #expect(settings.pane == .device)
     }
-}
+}}

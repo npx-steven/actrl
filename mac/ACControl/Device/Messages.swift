@@ -83,6 +83,16 @@ struct Changes: Codable, Equatable, Sendable {
 
 enum Connection: Equatable, Sendable {
     case connecting, connected, offline, noAppliance, loggedOut
+
+    var text: String {
+        switch self {
+        case .connecting: "Reconnecting…"
+        case .connected: "Connected"
+        case .offline: "Offline"
+        case .noAppliance: "No air conditioner found"
+        case .loggedOut: "Logged out"
+        }
+    }
 }
 
 struct Account: Codable, Equatable, Sendable {

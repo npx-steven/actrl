@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: SettingsWindow?
     private var shortcut: ShortcutRecorder?
     private var notifier: Notifier?
+    private let visit = PopoverVisit()
     private var didCheckLogin = false
 
     static func main() {
@@ -26,16 +27,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let parts = Self.makeParts()
         let settings = parts.settings
         let model = AppModel(client: parts.client, settings: settings)
-        let picture = ACModel()
+        let picture = ACModel(), visit = visit
         let panel = PopoverPanel(content: PopoverView(
-            model: model, picture: picture, onSettings: { [weak self] in self?.openSettings() }
+            model: model, picture: picture, visit: visit, onSettings: { [weak self] in self?.openSettings() }
         ))
         let statusItem = StatusItem { [weak self] in self?.togglePopover() }
-        let shortcut = ShortcutRecorder(store: settings.store) { [weak self] in self?.togglePopover() }
+        let shortcut = ShortcutRecorder(store: settings.store) { [weak self] in self?.togglePopover(byShortcut: true) }
         let notifier = Notifier(model: model, center: SystemNotifications())
         let loginItem = parts.loginItem
         panel.onOpenChange = { isOpen in
             picture.setOpen(isOpen)
+            visit.isOpen = isOpen
             // After the click that opened it, which clears the highlight
             DispatchQueue.main.async { statusItem.button.highlight(isOpen) }
         }
@@ -84,8 +86,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.show()
     }
 
-    private func togglePopover() {
+    private func togglePopover(byShortcut: Bool = false) {
         guard let panel, let statusItem else { return }
+        if !panel.isVisible { visit.isByShortcut = byShortcut }
         panel.toggle(under: statusItem.button)
     }
 

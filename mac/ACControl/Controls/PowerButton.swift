@@ -11,9 +11,10 @@ struct PowerButton: View {
                 .frame(width: Theme.Size.round, height: Theme.Size.round)
                 .background(isOn ? Theme.Colors.accent : Theme.Colors.raised, in: .circle)
                 .overlay { Circle().strokeBorder(Theme.Colors.borderMedium) }
-                .contentShape(.circle)
+                .contentShape([.interaction, .focusEffect], .circle)
         }
         .buttonStyle(PlainStyle())
+        .keyboardControl(action: action)
         .accessibilityLabel(isOn ? "Turn AC off" : "Turn AC on")
     }
 }

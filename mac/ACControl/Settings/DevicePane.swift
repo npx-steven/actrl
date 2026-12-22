@@ -62,7 +62,7 @@ struct DevicePane: View {
                         .fill(dot)
                         .frame(width: 7, height: 7)
                         .animation(Theme.Motion.statusDot, value: dot)
-                    Text(status).font(Theme.Fonts.rowDetail).foregroundStyle(Theme.Colors.textSecondary)
+                    Text(model.connection.text).font(Theme.Fonts.rowDetail).foregroundStyle(Theme.Colors.textSecondary)
                 }
                 .padding(.top, 4)
             }
@@ -84,16 +84,6 @@ struct DevicePane: View {
         .padding(15)
         .frame(minHeight: 85.5)
         .surface(Theme.Colors.raised, border: Theme.Colors.borderSubtle, radius: Theme.Radius.settingsCard)
-    }
-
-    private var status: String {
-        switch model.connection {
-        case .connected: "Connected"
-        case .connecting: "Reconnecting…"
-        case .offline: "Offline"
-        case .noAppliance: "No air conditioner found"
-        case .loggedOut: "Logged out"
-        }
     }
 
     private var dot: Color {

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import ACControl
 
@@ -12,3 +12,6 @@ func eventually(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sour
 }
 
 func wait(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
+
+/// Tests that need the keyboard or mouse in their window, so they run one at a time.
+@Suite(.serialized) enum OnScreenTests {}

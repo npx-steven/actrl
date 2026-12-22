@@ -17,7 +17,9 @@ struct GeneralPane: View {
                             Button("Approve in System Settings…", action: loginItem.openSystemSettings)
                                 .buttonStyle(SettingsButtonStyle())
                         }
-                        Toggle("Open at login", isOn: $loginItem.isOn).toggleStyle(SwitchStyle())
+                        Toggle("Open at login", isOn: $loginItem.isOn)
+                            .toggleStyle(SwitchStyle())
+                            .accessibilityHint("Starts AC Control when you log in to your Mac.")
                     }
                 }
             }
@@ -68,7 +70,7 @@ struct GeneralPane: View {
 
     private func alert(_ label: String, _ detail: String, _ isOn: Binding<Bool>) -> some View {
         SettingsRow(label: label, detail: detail) {
-            Toggle(label, isOn: isOn).toggleStyle(SwitchStyle())
+            Toggle(label, isOn: isOn).toggleStyle(SwitchStyle()).accessibilityHint(detail)
         }
         .disabled(notifier.isBlocked)
         .onChange(of: isOn.wrappedValue) { _, isOn in

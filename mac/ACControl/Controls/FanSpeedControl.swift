@@ -9,22 +9,21 @@ struct FanSpeedControl: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: Theme.Space.segments) {
-            ForEach(speeds, id: \.self) { speed in
-                Button { action(speed) } label: {
-                    Text(speed.rawValue)
-                        .font(Theme.Fonts.tile)
-                        .trimmedToCapitals(fontSize: Theme.Fonts.labelSize)
-                        .foregroundStyle(speed == selected ? Theme.Colors.onAccent : Theme.Colors.textSecondary)
-                        .animation(Theme.Motion.fanLabel, value: selected)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: Theme.Size.segmentHeight)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(PlainStyle())
-                .accessibilityLabel(speed == .med ? "Medium" : speed.rawValue)
-                .accessibilityAddTraits(speed == selected ? .isSelected : [])
+        ChoiceRow(items: speeds, spacing: Theme.Space.segments, action: action) { speed in
+            Button { action(speed) } label: {
+                Text(speed.rawValue)
+                    .font(Theme.Fonts.tile)
+                    .trimmedToCapitals(fontSize: Theme.Fonts.labelSize)
+                    .foregroundStyle(speed == selected ? Theme.Colors.onAccent : Theme.Colors.textSecondary)
+                    .animation(Theme.Motion.fanLabel, value: selected)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: Theme.Size.segmentHeight)
+                    .contentShape(.rect)
+                    .contentShape(.focusEffect, .rect(cornerRadius: Theme.Radius.medium))
             }
+            .buttonStyle(PlainStyle())
+            .accessibilityLabel(speed == .med ? "Medium" : speed.rawValue)
+            .accessibilityAddTraits(speed == selected ? .isSelected : [])
         }
         .background(alignment: .leading) { pill }
         .padding(3)

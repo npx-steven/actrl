@@ -38,11 +38,7 @@ struct StepButton: View {
             .gesture(press)
             .onHover { isHovered = $0 && isEnabled }
             .onDisappear { release() }
-            .focusable(interactions: .activate)
-            .onKeyPress(keys: [.space, .return], phases: .down) { _ in
-                _ = step()
-                return .handled
-            }
+            .keyboardControl { _ = step() }
             .overlay(alignment: tagAlignment) { tag }
             .task(id: isHovered && isDimmed) {
                 showsTag = false
