@@ -1,9 +1,7 @@
 import asyncio
-import os
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from dotenv import load_dotenv
 import time
 import aiohttp
 from gehomesdk import (
@@ -21,9 +19,7 @@ from gehomesdk import (
     ErdAcFanSetting
 )
 
-from ge_ac.tokens import load_token, save_token
-
-load_dotenv()
+from ge_ac.accounts import Account, load_token, save_token
 
 MODES = {
     "cool": ErdAcOperationMode.COOL,
@@ -46,7 +42,20 @@ class LoginRequiredError(ConnectionError):
     """GE wants a verification code, but there is nobody here to ask for it."""
 
     def __init__(self) -> None:
-        super().__init__("SmartHQ needs you to log in again. Run: uv run ac login")
+        super().__init__("SmartHQ needs you to log in again")
+
+
+class SmartHqClient(GeWebsocketClient):
+    """GE's client, minus the password login when we don't have a password.
+
+    The SDK falls back to a password login if the saved token is rejected. The
+    menu bar app doesn't keep the password, so it has to ask the user instead.
+    """
+
+    async def _async_get_oauth2_token(self) -> dict:
+        if not self.account_password:
+            raise GeAuthMfaRequiredError("No password saved")
+        return await super()._async_get_oauth2_token()
 
 
 @dataclass 
@@ -61,20 +70,19 @@ class AcStatus:
 class AcController:
     def __init__(
         self,
-        prompt_code: Callable[[], str] | None = None,
+        account: Account,
+        prompt_code: Callable[[], Awaitable[str]] | None = None,
         max_retries: int | None = 3,
     ):
         """
+        account: the password may be empty once a login has been saved.
         prompt_code: asks the user for GE's verification code. Without it,
             connecting raises LoginRequiredError if a code is needed.
         max_retries: reconnect attempts after a dropped connection (None = forever).
         """
-        names = ("SMARTHQ_EMAIL", "SMARTHQ_PASS", "SMARTHQ_REGION")
-        missing = [name for name in names if not os.environ.get(name)]
-        if missing:
-            raise ValueError(f"Missing {', '.join(missing)} (set in .env)")
-
-        self.email, self.password, self.region = (os.environ[name] for name in names)
+        self.email = account.email
+        self.password = account.password
+        self.region = account.region
         self.prompt_code = prompt_code
         self.max_retries = max_retries
 
@@ -119,6 +127,9 @@ class AcController:
 
     async def _login(self) -> dict:
         assert self.session is not None
+        if not self.password:
+            raise LoginRequiredError()
+
         smarthq = GeSmartHqLogin(self.session)
         result = await smarthq.async_login(self.email, self.password, self.region)
 
@@ -127,7 +138,7 @@ class AcController:
             if self.prompt_code is None:
                 raise LoginRequiredError()
             await smarthq.async_send_code(result.mfa_methods[0])
-            return await smarthq.async_submit_code(self.prompt_code())
+            return await smarthq.async_submit_code(await self.prompt_code())
 
         return result.token
 
@@ -152,7 +163,7 @@ class AcController:
                 self.appliance = appliance
                 ready.set()
 
-        self.client = GeWebsocketClient(
+        self.client = SmartHqClient(
             self.email,
             self.password,
             self.region,
