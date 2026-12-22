@@ -24,6 +24,16 @@ Your password is sent to GE and never saved. The login GE returns is kept in you
 
 To uninstall, choose **Log Out…** in Settings › Device, quit AC Control and move it to the Trash.
 
+## The code
+
+- `mac/` is the app you see, written in Swift.
+- `src/ge_ac/` is the Python helper inside it, which talks to GE. Start with
+  `service.py`: it lists the messages that the app and the helper exchange.
+- `tests/` tests the helper with a simulated AC. Run it with `uv run pytest`,
+  which needs [uv](https://docs.astral.sh/uv/).
+
+Docstrings follow [Google's style](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings).
+
 ## Building the app
 
 `./packaging/build.sh` builds the app and its disk image into `dist/`. It needs Xcode.
