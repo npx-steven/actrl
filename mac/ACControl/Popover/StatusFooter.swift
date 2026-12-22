@@ -4,6 +4,7 @@ import SwiftUI
 struct StatusFooter: View {
     let status: AppModel.Status
     let text: String
+    let onSettings: () -> Void
 
     var body: some View {
         HStack {
@@ -12,7 +13,7 @@ struct StatusFooter: View {
                 Text(text).font(Theme.Fonts.status).foregroundStyle(Theme.Colors.textSecondary)
             }
             Spacer()
-            GearMenu()
+            GearMenu(onSettings: onSettings)
                 .padding(.vertical, -Theme.Size.gearOutset)
                 .padding(.trailing, -Theme.Size.gearOutset)
         }
@@ -32,11 +33,12 @@ struct StatusFooter: View {
 }
 
 private struct GearMenu: View {
+    let onSettings: () -> Void
+
     var body: some View {
         Menu {
-            Button("Settings…") {}
+            Button("Settings…", action: onSettings)
                 .keyboardShortcut(",")
-                .disabled(true)  // the Settings window is the next step of the plan
             Button("About AC Control") {
                 NSApp.activate()
                 NSApp.orderFrontStandardAboutPanel()
@@ -55,11 +57,20 @@ private struct GearMenu: View {
 }
 
 private struct GearButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        GearButton(label: configuration.label, isPressed: configuration.isPressed)
+    }
+}
+
+private struct GearButton<Label: View>: View {
+    let label: Label
+    let isPressed: Bool
+
     @State private var isHovered = false
 
-    func makeBody(configuration: Configuration) -> some View {
-        let isActive = isHovered || configuration.isPressed
-        configuration.label
+    var body: some View {
+        let isActive = isHovered || isPressed
+        label
             .foregroundStyle(isActive ? Theme.Colors.accent : Theme.Colors.textSecondary)
             .frame(width: Theme.Size.gearButton, height: Theme.Size.gearButton)
             .background(isActive ? Theme.Colors.ghostHover : .clear, in: .rect(cornerRadius: Theme.Radius.medium))

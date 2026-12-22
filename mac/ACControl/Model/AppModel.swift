@@ -16,9 +16,11 @@ final class AppModel {
     }
 
     let settings: AppSettings
+    let login: LoginFlow
     private(set) var capabilities: Capabilities?
     private(set) var connection = Connection.connecting
     private(set) var account: Account?
+    private(set) var device: Device?
 
     /// The mode the user just picked, to play its icon's animation. Changes from
     /// elsewhere, such as the remote control, don't set it.
@@ -43,6 +45,7 @@ final class AppModel {
     ) {
         self.client = client
         self.settings = settings
+        login = LoginFlow(client: client)
         self.targetDelay = targetDelay
         self.failureTime = failureTime
         client.onEvent = { [weak self] in self?.receive($0) }
@@ -135,7 +138,18 @@ final class AppModel {
         }
     }
 
+    /// The name the user gave the AC, or its model name.
+    var deviceName: String {
+        guard let device else { return "GE air conditioner" }
+        return settings.customNames[device.id] ?? device.modelName
+    }
+
+    var isLoggedIn: Bool { account != nil && connection != .loggedOut }
+
     // MARK: What the controls do
+
+    func reconnect() { Task { try? await client.send(.reconnect) } }
+    func logOut() { Task { try? await client.send(.logout) } }
 
     func togglePower() { change(Changes(on: !isOn)) }
 
@@ -228,7 +242,9 @@ final class AppModel {
 
     private func receive(_ event: DeviceEvent) {
         switch event {
-        case .capabilities(let new): capabilities = new
+        case .capabilities(let new):
+            capabilities = new
+            device = Device(id: new.applianceID, modelName: new.modelName, modelNumber: new.modelNumber)
         case .state(let new):
             if new.mode != pickedMode, sending.isEmpty { pickedMode = nil }
             reported = new
@@ -240,7 +256,7 @@ final class AppModel {
                 reported = ACState()
             }
         case .account(let new): account = new
-        case .needsCode: break
+        case .needsCode: login.codeNeeded()
         }
     }
 }

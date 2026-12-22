@@ -5,8 +5,6 @@ import WebKit
 
 /// Runs the real 3D web page in a window.
 struct ACModelTests {
-    private func wait(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
-
     @Test func the3DModelDrawsOnASeeThroughBackground() async throws {
         let model = ACModel()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 306, height: 250), styleMask: .borderless, backing: .buffered, defer: false)

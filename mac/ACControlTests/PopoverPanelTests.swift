@@ -5,10 +5,8 @@ import Testing
 
 /// Runs the real panel on screen for a moment, with a simulated AC.
 @Suite(.serialized) struct PopoverPanelTests {
-    private func wait(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
-
     private func makeModel(_ client: SimulatedClient) -> AppModel {
-        AppModel(client: client, settings: AppSettings(store: UserDefaults(suiteName: UUID().uuidString)!))
+        AppModel(client: client, settings: freshSettings())
     }
 
     private func picture(of view: NSView) throws -> Data {

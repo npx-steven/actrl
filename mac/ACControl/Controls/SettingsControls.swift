@@ -3,6 +3,7 @@ import SwiftUI
 /// The white switch in Settings.
 struct SwitchStyle: ToggleStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
@@ -21,25 +22,47 @@ struct SwitchStyle: ToggleStyle {
                 }
         }
         .buttonStyle(PlainStyle())
+        .opacity(isEnabled ? 1 : 0.5)
+        .contentShape(.rect.inset(by: -4))
         .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
     }
 }
 
 /// The small push button in Settings.
 struct SettingsButtonStyle: ButtonStyle {
+    var isActive = false  // recording: a white border with a ring
+    var isSquare = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        SettingsButton(label: configuration.label, isActive: isActive, isSquare: isSquare)
+    }
+}
+
+/// A view of its own, because a style can't remember the pointer.
+private struct SettingsButton<Label: View>: View {
+    let label: Label
+    let isActive: Bool
+    let isSquare: Bool
+
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+    var body: some View {
+        label
             .font(Theme.Fonts.button)
             .foregroundStyle(Theme.Colors.textPrimary)
-            .padding(.horizontal, 12)
-            .frame(height: 26)
+            .padding(.horizontal, isSquare ? 0 : 12)
+            .frame(width: isSquare ? 26 : nil, height: 26)
             .surface(
                 isHovered && isEnabled ? Theme.Colors.buttonHover : Theme.Colors.raisedStrong,
-                border: Theme.Colors.borderStrong, radius: Theme.Radius.button
+                border: isActive ? Theme.Colors.accent : Theme.Colors.borderStrong, radius: Theme.Radius.button
             )
+            .background {
+                if isActive {
+                    RoundedRectangle(cornerRadius: Theme.Radius.button + 3, style: .circular)
+                        .fill(Theme.Colors.focusRing).padding(-3)
+                }
+            }
             .opacity(isEnabled ? 1 : 0.5)
             .onHover { isHovered = $0 }
     }

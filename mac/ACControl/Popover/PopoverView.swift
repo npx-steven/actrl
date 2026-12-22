@@ -3,6 +3,7 @@ import SwiftUI
 struct PopoverView: View {
     let model: AppModel
     let picture: ACModel
+    var onSettings: () -> Void = {}
 
     var body: some View {
         VStack(spacing: Theme.Space.sections) {
@@ -12,7 +13,7 @@ struct PopoverView: View {
                 .compositingGroup()  // dims as one picture, so black text on white stays black
                 .opacity(model.isOn ? 1 : Theme.Opacity.off)
                 .disabled(!model.isReachable)
-            StatusFooter(status: model.status, text: model.statusText)
+            StatusFooter(status: model.status, text: model.statusText, onSettings: onSettings)
         }
         .padding(Theme.Size.popoverInset)
         .frame(width: Theme.Size.popoverWidth)

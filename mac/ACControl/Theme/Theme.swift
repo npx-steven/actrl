@@ -12,6 +12,9 @@ enum Theme {
         static let borderSubtle = Color.white.opacity(0.09)
         static let borderMedium = Color.white.opacity(0.12)
         static let borderStrong = Color.white.opacity(0.14)
+        static let divider = Color.white.opacity(0.07)
+        static let avatar = Color.white.opacity(0.10)
+        static let focusRing = Color.white.opacity(0.18)
         static let borderDisabled = Color.white.opacity(0.04)
 
         static let accent = Color.white
@@ -52,6 +55,9 @@ enum Theme {
         static let status = Font.system(size: 12)
         static let helpTag = Font.system(size: smallSize, weight: .medium)
         static let button = Font.system(size: labelSize, weight: .medium)
+        static let rowLabel = Font.system(size: 13, weight: .medium)
+        static let rowDetail = Font.system(size: smallSize)
+        static let deviceName = Font.system(size: 15, weight: .semibold)
     }
 
     enum Radius {
@@ -59,6 +65,7 @@ enum Theme {
         static let button: CGFloat = 7
         static let medium: CGFloat = 8
         static let large: CGFloat = 10
+        static let settingsCard: CGFloat = 12
         static let tile: CGFloat = 14
         static let card: CGFloat = 16
         static let popover: CGFloat = 18
@@ -81,6 +88,7 @@ enum Theme {
 
     enum Space {
         static let sections: CGFloat = 14
+        static let settings: CGFloat = 16
         static let label: CGFloat = 6
         static let grid: CGFloat = 8
         static let segments: CGFloat = 2
@@ -117,6 +125,8 @@ enum Theme {
         static let switchTrack = ease(0.2)
         static let switchKnob = standard(0.22)
         static let segment = ease(0.18)
+        static let pane = easeOut(0.18)
+        static let statusDot = ease(0.2)
 
         static let helpTagDelay = Duration.milliseconds(500)
         static let holdDelay = Duration.milliseconds(420)

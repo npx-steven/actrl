@@ -43,7 +43,7 @@ struct SnapshotTests {
     }
 
     private func check(_ shot: Shot) throws {
-        let settings = AppSettings(store: UserDefaults(suiteName: UUID().uuidString)!)
+        let settings = freshSettings()
         settings.unit = shot.unit
         let client = SimulatedClient(shot.preset)
         client.report(shot.change)

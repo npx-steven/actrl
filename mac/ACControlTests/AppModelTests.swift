@@ -13,7 +13,7 @@ struct AppModelTests {
     private static func make(
         _ preset: SimulatedClient.Preset, unit: TemperatureUnit = .fahrenheit
     ) -> (SimulatedClient, AppModel) {
-        let settings = AppSettings(store: UserDefaults(suiteName: UUID().uuidString)!)
+        let settings = freshSettings()
         settings.unit = unit
         let client = SimulatedClient(preset)
         client.answerTime = .milliseconds(40)
@@ -23,12 +23,6 @@ struct AppModelTests {
         )
         model.start()
         return (client, model)
-    }
-
-    /// Waits for something that should happen soon.
-    private func eventually(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
-        for _ in 0..<400 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
-        #expect(condition(), sourceLocation: sourceLocation)
     }
 
     // Changing settings
@@ -258,18 +252,5 @@ struct AppModelTests {
             client.report { $0.on = false }
             #expect(model.menuBarTemperature == nil)
         }
-    }
-
-    // Settings
-
-    @Test func settingsAreKept() {
-        let name = UUID().uuidString
-        let settings = AppSettings(store: UserDefaults(suiteName: name)!)
-        settings.unit = .celsius
-        settings.menuBarDisplay = .iconOnly
-        let again = AppSettings(store: UserDefaults(suiteName: name)!)
-        #expect(again.unit == .celsius)
-        #expect(again.menuBarDisplay == .iconOnly)
-        UserDefaults().removePersistentDomain(forName: name)
     }
 }

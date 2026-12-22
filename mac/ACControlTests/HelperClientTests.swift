@@ -16,11 +16,6 @@ struct HelperClientTests {
         return (client, events)
     }
 
-    private func eventually(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
-        for _ in 0..<600 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
-        #expect(condition(), sourceLocation: sourceLocation)
-    }
-
     @Test func readsUpdatesInOrderEvenInPieces() async throws {
         let (client, events) = try client(#"""
         printf '{"connection": "conn'; sleep 0.05; printf 'ecting"}\n{"account": null}\n'
