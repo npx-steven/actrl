@@ -1,10 +1,8 @@
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from typing import Any
 
-import time
 import aiohttp
 from gehomesdk import (
     EVENT_APPLIANCE_AVAILABLE,
@@ -24,8 +22,6 @@ from gehomesdk import (
     GeWebsocketClient,
     ErdCode,
     ErdOnOff,
-    ErdAcOperationMode,
-    ErdAcFanSetting
 )
 
 from ge_ac.accounts import Account, load_token, save_token
@@ -39,32 +35,16 @@ from ge_ac.capabilities import (
     encode_target,
     read_capabilities,
     read_state,
-    read_target,
     read_value,
 )
 
 COMMAND_SECONDS = 10  # how long the AC gets to confirm a change
 CHECK_SECONDS = 0.1  # how often to look for the confirmation
+LIST_SECONDS = 60  # how often to ask GE whether it can reach the AC
 
-MODES = {
-    "cool": ErdAcOperationMode.COOL,
-    "dry": ErdAcOperationMode.DRY,
-    "fan": ErdAcOperationMode.FAN_ONLY
-}
-
-FAN_SPEEDS = {
-    "auto": ErdAcFanSetting.AUTO,
-    "low": ErdAcFanSetting.LOW,
-    "med": ErdAcFanSetting.MED,
-    "medium": ErdAcFanSetting.MED,
-    "high": ErdAcFanSetting.HIGH,
-}
-
-MODE_NAMES = {v: k for k, v in MODES.items()}
-FAN_NAMES = {v: k for k , v in FAN_SPEEDS.items()}
 
 class LoginRequiredError(ConnectionError):
-    """GE wants a verification code, but there is nobody here to ask for it."""
+    """There is no saved login, or GE no longer accepts it."""
 
     def __init__(self) -> None:
         super().__init__("SmartHQ needs you to log in again")
@@ -87,9 +67,8 @@ class CommandRejectedError(Exception):
 class SmartHqClient(GeWebsocketClient):
     """GE's client, with two changes.
 
-    No password login when we don't have a password: the SDK falls back to one if
-    the saved token is rejected. The menu bar app doesn't keep the password, so it
-    has to ask the user instead.
+    No password login: the SDK falls back to one if the saved token is rejected.
+    We don't keep the password, so the user has to log in again instead.
 
     Refused changes are remembered: the SDK only logs them, which would leave us
     waiting for a confirmation that never comes.
@@ -109,55 +88,55 @@ class SmartHqClient(GeWebsocketClient):
             raise
 
     async def _async_get_oauth2_token(self) -> dict:
-        if not self.account_password:
-            raise GeAuthMfaRequiredError("No password saved")
-        return await super()._async_get_oauth2_token()
+        raise GeAuthMfaRequiredError("No password saved")
 
 
-@dataclass
-class AcStatus:
-    power: bool
-    mode: str | None  # None: the AC doesn't report it
-    fan_speed: str | None
-    target_temp: int | None
-    room_temp: int | None
+async def log_in(
+    account: Account,
+    ask_code: Callable[[], Awaitable[str]],
+    on_bad_code: Callable[[GeAuthFailedError], None],
+) -> None:
+    """Log in with the password and save GE's token for later connections.
+
+    ask_code: asks the user for the verification code, if GE wants one.
+    on_bad_code: told when GE refuses a code, before ask_code is called again.
+    """
+    async with aiohttp.ClientSession() as session:
+        smarthq = GeSmartHqLogin(session)
+        result = await smarthq.async_login(account.email, account.password, account.region)
+        token = result.token
+        if result.mfa_required:
+            await smarthq.async_send_code(result.mfa_methods[0])
+            token = None
+            while token is None:
+                code = await ask_code()
+                try:
+                    token = await smarthq.async_submit_code(code)
+                except GeAuthFailedError as e:
+                    on_bad_code(e)
+    save_token(account.email, token["refresh_token"])
 
 
 class AcController:
     def __init__(
         self,
         account: Account,
-        prompt_code: Callable[[], Awaitable[str]] | None = None,
-        on_bad_code: Callable[[GeAuthFailedError], None] | None = None,
-        max_retries: int | None = 3,
         appliance_id: str | None = None,
-        list_seconds: int = 600,
         changed: asyncio.Event | None = None,
     ):
         """
-        account: the password may be empty once a login has been saved.
-        prompt_code: asks the user for GE's verification code. Without it,
-            connecting raises LoginRequiredError if a code is needed.
-        on_bad_code: told when GE refuses a code, before prompt_code is asked for
-            another. Without it, a refused code ends the login.
-        max_retries: reconnect attempts after a dropped connection (None = forever).
+        account: its password isn't used; the login must have been saved before.
         appliance_id: only use this AC. Without it, the first one to report in.
-        list_seconds: how often to ask GE whether it can still reach the AC.
         changed: set whenever the connection or the AC's values may have changed.
         """
         self.email = account.email
-        self.password = account.password
         self.region = account.region
-        self.prompt_code = prompt_code
-        self.on_bad_code = on_bad_code
-        self.max_retries = max_retries
         self.appliance_id = appliance_id
-        self.list_seconds = list_seconds
         self.changed = changed or asyncio.Event()
         self.save_tokens = True  # turn off once the user has logged out
 
         self.client: SmartHqClient | None = None
-        self.appliance: GeAppliance | None  = None
+        self.appliance: GeAppliance | None = None
         self.session: aiohttp.ClientSession | None = None
         self.task: asyncio.Task[None] | None = None
 
@@ -188,47 +167,11 @@ class AcController:
             raise error
         raise ConnectionError(f"SmartHQ connection closed ({error or 'no reason given'})")
 
-    async def login(self) -> None:
-        """Log in from scratch and save the token for later connections."""
-        async with aiohttp.ClientSession() as self.session:
-            token = await self._login()
-        self.session = None
-        save_token(self.email, token["refresh_token"])
-
-    async def _login(self) -> dict:
-        assert self.session is not None
-        if not self.password:
-            raise LoginRequiredError()
-
-        smarthq = GeSmartHqLogin(self.session)
-        result = await smarthq.async_login(self.email, self.password, self.region)
-
-        # If GE need Authincation code
-        if result.mfa_required:
-            if self.prompt_code is None:
-                raise LoginRequiredError()
-            await smarthq.async_send_code(result.mfa_methods[0])
-            while True:
-                code = await self.prompt_code()
-                try:
-                    return await smarthq.async_submit_code(code)
-                except GeAuthFailedError as e:
-                    if self.on_bad_code is None:
-                        raise
-                    self.on_bad_code(e)
-
-        return result.token
-
     async def connect(self, timeout: float = 20) -> None:
-        # Check if there is already a connection
-        if self.appliance is not None:
-            return 
-
-        self.session = aiohttp.ClientSession()
         refresh_token = load_token(self.email)
         if refresh_token is None:
-            refresh_token = (await self._login())["refresh_token"]
-            save_token(self.email, refresh_token)
+            raise LoginRequiredError()
+        self.session = aiohttp.ClientSession()
 
         # GE can replace the token on any refresh, so always keep the newest
         async def on_token(new_token: str) -> None:
@@ -266,11 +209,11 @@ class AcController:
 
         client = self.client = SmartHqClient(
             self.email,
-            self.password,
-            self.region,
+            password="",
+            region=self.region,
             refresh_token=refresh_token,
-            max_retries=self.max_retries,
-            list_frequency=self.list_seconds,
+            max_retries=None,  # keep trying
+            list_frequency=LIST_SECONDS,
         )
 
         self.client.add_event_handler(EVENT_APPLIANCE_INITIAL_UPDATE, on_ready)
@@ -329,22 +272,6 @@ class AcController:
             if session is not None:
                 await session.close()
 
-    async def get_status(self) -> AcStatus:
-        if not self.is_connected:
-            raise ConnectionError("Not connected to SmartHQ")
-        assert self.appliance is not None
-
-        mode = read_value(self.appliance, ErdCode.AC_OPERATION_MODE)
-        fan = read_value(self.appliance, ErdCode.AC_FAN_SETTING)
-
-        return AcStatus(
-            power=read_value(self.appliance, ErdCode.AC_POWER_STATUS) == ErdOnOff.ON,
-            mode=mode and MODE_NAMES.get(mode, mode.name.lower()),
-            fan_speed=fan and FAN_NAMES.get(fan, fan.name.lower()),
-            target_temp=read_target(self.appliance),
-            room_temp=read_value(self.appliance, ErdCode.AC_AMBIENT_TEMPERATURE),
-        )
-
     def get_capabilities(self) -> Capabilities:
         if self.appliance is None:
             raise ConnectionError("Not connected to SmartHQ")
@@ -388,84 +315,31 @@ class AcController:
         except TimeoutError:
             raise TimeoutError("The AC didn't respond") from None
 
-    async def set_power(self, on: bool) -> float:
-        if not self.is_connected:
-            raise ConnectionError("Not connected to SmartHQ")
-        assert self.appliance is not None
-
-        value = ErdOnOff.ON if on else ErdOnOff.OFF
-        return await self._set(ErdCode.AC_POWER_STATUS, value)
-
-    def get_temp_range(self) -> tuple[int, int]:
-        if not self.is_connected:
-            raise ConnectionError("Not connected to SmartHQ")
-        assert self.appliance is not None
-
-        return self.get_capabilities().set_range
-
-    async def set_temp(self, temp: int) -> float:
-        low, high = self.get_temp_range()
-        assert self.appliance is not None
-
-        if not low <= temp <= high:
-            raise ValueError(f"{temp}°F is out of range ({low} - {high})")
-
-        return await self._set(
-            ErdCode.AC_TARGET_TEMPERATURE, encode_target(self.appliance, temp)
-        )
-
-    async def set_mode(self, mode: str) -> float:
-        if not self.is_connected:
-            raise ConnectionError("Not connected to SmartHQ")
-        assert self.appliance is not None
-
-        mode = mode.lower().strip()
-
-        if mode not in MODES:
-            raise ValueError(f"Mode must be one of: {', '.join(MODES)}")
-        value = MODES[mode]
-
-        return await self._set(ErdCode.AC_OPERATION_MODE, value)
-
-    async def set_fan_speed(self, speed: str) -> float:
-        if not self.is_connected:
-            raise ConnectionError("Not connected to SmartHQ")
-        assert self.appliance is not None
-
-        speed = speed.lower().strip()
-        if speed not in FAN_SPEEDS:
-            raise ValueError(f"Fan speed must be one of: {', '.join(FAN_SPEEDS)}")
-
-        return await self._set(ErdCode.AC_FAN_SETTING, FAN_SPEEDS[speed])
-
     def _check_online(self) -> None:
         if not self.is_connected:
             raise ConnectionError("Not connected to SmartHQ")
         if not self.is_online:
             raise ConnectionError("The AC is offline")
 
-    async def _set(self, code: ErdCode, value: Any) -> float:
-        """Send one change and return how many seconds the AC took to confirm it."""
+    async def _set(self, code: ErdCode, value: Any) -> None:
+        """Send one change and wait until the AC confirms it. apply() sets the time limit."""
         self._check_online()
         assert self.client is not None and self.appliance is not None
 
         client, socket = self.client, self.client.websocket
         client.rejected.discard(code.value)
-        start = time.perf_counter()
         await self.appliance.async_set_erd_value(code, value)
 
-        while time.perf_counter() - start < COMMAND_SECONDS:
+        while True:
             self._check_online()
             if code.value in client.rejected:
                 raise CommandRejectedError()
             if read_value(self.appliance, code) == value:
-                return time.perf_counter() - start
+                return
             if client.websocket is not socket:
                 # Already reconnected, but GE's answer went to the old connection
                 raise ConnectionError("The connection dropped before the AC confirmed")
             await asyncio.sleep(CHECK_SECONDS)
-
-        raise TimeoutError(f"{code.name} didn't reach {value} within {COMMAND_SECONDS}s")
 
 
 def check_changes(

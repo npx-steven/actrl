@@ -24,29 +24,6 @@ Your password is sent to GE and never saved. The login GE returns is kept in you
 
 To uninstall, choose **Log Out…** in Settings › Device, quit AC Control and move it to the Trash.
 
-## Command line
-
-Needs [uv](https://docs.astral.sh/uv/). Create a `.env` file:
-
-```
-SMARTHQ_EMAIL=you@example.com
-SMARTHQ_PASS=your-password
-SMARTHQ_REGION=US
-```
-
-Then:
-
-```bash
-uv run ac login        # once
-uv run ac status       # add --json for scripts
-uv run ac power on     # or off
-uv run ac set 72
-uv run ac mode cool    # or dry, fan
-uv run ac fan auto     # or low, med, high
-```
-
-GE seems to keep only your newest login, so logging in here can log AC Control out.
-
 ## Building the app
 
 `./packaging/build.sh` builds the app and its disk image into `dist/`. It needs Xcode.

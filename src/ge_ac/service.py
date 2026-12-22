@@ -28,11 +28,10 @@ from typing import Any
 from gehomesdk import GeAuthFailedError
 
 from ge_ac.accounts import Account, forget, load_account, save_account
-from ge_ac.controller import AcController, LoginRequiredError, NoApplianceError
+from ge_ac.controller import AcController, LoginRequiredError, NoApplianceError, log_in
 
 OFFLINE_SECONDS = 30  # how long a lost connection counts as "connecting"
 RETRY_SECONDS = (5, 10, 20, 30)  # the last one repeats
-LIST_SECONDS = 60  # how often to ask GE whether it can reach the AC
 MAX_LINE_BYTES = 64 * 1024
 
 
@@ -53,7 +52,6 @@ class AcService:
 
         self._sent: dict[str, Any] = {}  # the last update of each kind
         self._changed = asyncio.Event()  # there may be something new to send
-        self._closed = asyncio.Event()
         self._retry = asyncio.Event()
         self._setting = asyncio.Lock()
         self._login: asyncio.Task[None] | None = None
@@ -61,11 +59,10 @@ class AcService:
         self._code_result: asyncio.Future[None] | None = None  # GE's answer to it
 
     async def run(self) -> None:
-        """Stay connected and send updates until cancelled or closed."""
+        """Stay connected and send updates until cancelled."""
         self.account = load_account()
         tasks = [
-            asyncio.create_task(work)
-            for work in (self._stay_connected(), self._keep_publishing(), self._closed.wait())
+            asyncio.create_task(work) for work in (self._stay_connected(), self._keep_publishing())
         ]
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -76,10 +73,6 @@ class AcService:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await self._end_login()
-
-    async def close(self) -> None:
-        self._closed.set()
-        await self._end_login()
 
     # Commands
 
@@ -144,9 +137,7 @@ class AcService:
 
     async def _finish_login(self, account: Account) -> None:
         try:
-            await AcController(
-                account, prompt_code=self._ask_code, on_bad_code=self._refuse_code
-            ).login()
+            await log_in(account, self._ask_code, on_bad_code=self._answer_code)
         except Exception as e:
             self._answer_code(e)
             raise
@@ -174,9 +165,6 @@ class AcService:
         self._code_result = asyncio.get_running_loop().create_future()
         self._code.set_result(code.strip())
         await self._code_result
-
-    def _refuse_code(self, error: GeAuthFailedError) -> None:
-        self._answer_code(error)
 
     def _answer_code(self, error: Exception | None) -> None:
         """Pass GE's answer to whoever sent the last code."""
@@ -237,9 +225,7 @@ class AcService:
 
             ac = self.ac = AcController(
                 self.account,
-                max_retries=None,
                 appliance_id=self.appliance_id,
-                list_seconds=LIST_SECONDS,
                 changed=self._changed,
             )
             was_connected = False
@@ -403,7 +389,3 @@ def main() -> None:
             print(json.dumps(message, ensure_ascii=False), file=messages, flush=True)
 
     asyncio.run(serve(send))
-
-
-if __name__ == "__main__":
-    main()

@@ -67,7 +67,6 @@ _FAN_NAMES = {value: name for name, value in FAN_VALUES.items()} | {
 class Capabilities:
     appliance_id: str
     appliance_type: str
-    brand: str | None
     model_name: str
     model_number: str | None
     modes: tuple[str, ...]
@@ -82,7 +81,6 @@ class Capabilities:
         return {
             "applianceId": self.appliance_id,
             "applianceType": self.appliance_type,
-            "brand": self.brand,
             "modelName": self.model_name,
             "modelNumber": self.model_number,
             "modes": list(self.modes),
@@ -91,7 +89,6 @@ class Capabilities:
             "setRange": {"min": low, "max": high},
             "roomTemperature": self.room_temperature,
             "filterAlert": self.filter_alert,
-            "wifiName": False,  # GE doesn't report the network's name
         }
 
 
@@ -109,7 +106,6 @@ def read_capabilities(appliance: GeAppliance) -> Capabilities:
     return Capabilities(
         appliance_id=appliance.mac_addr,
         appliance_type=kind,
-        brand=brand,
         model_name=f"{brand} {type_name}" if brand else "GE air conditioner",
         model_number=read_value(appliance, ErdCode.MODEL_NUMBER) or None,
         modes=_read_modes(appliance),

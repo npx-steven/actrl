@@ -29,7 +29,6 @@ def test_portable():
     assert capabilities(portable()) == {
         "applianceId": "AABBCCDDEE01",
         "applianceType": "portable",
-        "brand": "GE Profile",
         "modelName": "GE Profile Portable AC",
         "modelNumber": "PPHV10WWF",
         "modes": ["Cool", "Dry", "Fan"],
@@ -38,7 +37,6 @@ def test_portable():
         "setRange": {"min": 61, "max": 86},
         "roomTemperature": True,
         "filterAlert": False,
-        "wifiName": False,
     }
     assert state(portable()) == {
         "on": False,
@@ -79,7 +77,6 @@ def test_bare_minimum():
     assert result["setRange"] == {"min": 61, "max": 86}
     assert result["roomTemperature"] is False
     assert result["filterAlert"] is False
-    assert result["wifiName"] is False
     assert state(bare()) == {
         "on": False,
         "mode": None,
@@ -121,7 +118,6 @@ def test_types(raw, expected, name):
 def test_unknown_brand(raw):
     result = capabilities(portable(BRAND=raw))
     assert result["modelName"] == "GE air conditioner"
-    assert result["brand"] not in ("Unknown", "Not Defined")
 
 
 @pytest.mark.parametrize(

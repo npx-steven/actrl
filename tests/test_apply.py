@@ -43,7 +43,7 @@ def connect(monkeypatch):
         cloud.acs = {ac.mac: ac for ac in acs}
 
         async def scenario():
-            controller = AcController(Account(EMAIL, "US"), max_retries=None, **options)
+            controller = AcController(Account(EMAIL, "US"), **options)
             try:
                 await controller.connect(timeout=timeout)
                 return await action(controller, cloud)
@@ -79,7 +79,7 @@ def on(make=portable, **changes):
 @pytest.mark.parametrize("kind", ["16", "0E", "0A", "1F", "14", "23"])
 def test_connects_to_every_kind_of_ac(connect, kind):
     async def action(controller, _):
-        return (await controller.get_status()).target_temp
+        return controller.get_state()["target"]
 
     assert connect([portable(APPLIANCE_TYPE=kind)], action) == 70
 
@@ -477,13 +477,3 @@ def test_full_update_after_reconnecting(connect):
         assert (state["target"], state["on"]) == (65, False)
 
     connect([ac], action)
-
-
-# get_status
-
-
-def test_get_status_with_missing_values(connect):
-    status = connect([bare()], lambda controller, _: controller.get_status())
-    assert status.power is False
-    assert (status.mode, status.fan_speed) == (None, None)
-    assert (status.target_temp, status.room_temp) == (None, None)

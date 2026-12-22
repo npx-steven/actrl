@@ -1,17 +1,15 @@
 """Who to log in as, and the saved login in the macOS Keychain.
 
-The CLI reads the account from .env. The Mac app asks for it, and its helper saves the
-email, region and GE's refresh token. The password is never saved.
+The Mac app asks for the account, and its helper saves the email, region and
+GE's refresh token. The password is never saved.
 """
 
 import json
 import logging
-import os
 import sys
 from dataclasses import dataclass, field
 
 import keyring
-from dotenv import load_dotenv
 from keyring.errors import KeyringError, PasswordDeleteError
 
 # The packaged app gets its own entries: macOS asks for permission when one
@@ -27,15 +25,6 @@ class Account:
     email: str
     region: str = "US"
     password: str = field(default="", repr=False)
-
-
-def account_from_env() -> Account:
-    load_dotenv()
-    names = ("SMARTHQ_EMAIL", "SMARTHQ_REGION", "SMARTHQ_PASS")
-    missing = [name for name in names if not os.environ.get(name)]
-    if missing:
-        raise ValueError(f"Missing {', '.join(missing)} (set in .env)")
-    return Account(*(os.environ[name] for name in names))
 
 
 def load_account() -> Account | None:

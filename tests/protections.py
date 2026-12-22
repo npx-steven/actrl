@@ -1,4 +1,4 @@
-"""Keeps tests away from the real Keychain, GE's servers and the real .env.
+"""Keeps tests away from the real Keychain and GE's servers.
 
 Used by conftest.py, and by helper_process.py for tests that start the helper
 as its own process.
@@ -53,12 +53,5 @@ def protect(monkeypatch) -> tuple[MemoryKeyring, list[str]]:
         monkeypatch.setattr(socket.socket, name, block)
     for name in ("create_connection", "getaddrinfo", "gethostbyname"):
         monkeypatch.setattr(socket, name, block)
-
-    from ge_ac import accounts
-
-    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
-    monkeypatch.setattr(accounts, "load_dotenv", lambda *_, **__: False)
-    for name in ("SMARTHQ_EMAIL", "SMARTHQ_PASS", "SMARTHQ_REGION"):
-        monkeypatch.delenv(name, raising=False)
 
     return saved, blocked

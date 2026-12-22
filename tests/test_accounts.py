@@ -63,15 +63,3 @@ def test_locked_keychain_is_survivable(monkeypatch, caplog):
     assert accounts.load_token(EMAIL) is None
     assert "locked" in caplog.text
     assert PASSWORD not in caplog.text
-
-
-def test_account_from_env(cli_env):
-    assert accounts.account_from_env() == Account(EMAIL, "US", PASSWORD)
-
-
-@pytest.mark.parametrize("name", ["SMARTHQ_EMAIL", "SMARTHQ_REGION", "SMARTHQ_PASS"])
-def test_account_from_env_names_what_is_missing(cli_env, monkeypatch, name):
-    monkeypatch.delenv(name)
-    with pytest.raises(ValueError, match=name) as error:
-        accounts.account_from_env()
-    assert PASSWORD not in str(error.value)
