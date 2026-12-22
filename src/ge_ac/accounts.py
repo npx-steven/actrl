@@ -9,14 +9,27 @@ import logging
 import os
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import keyring
 from dotenv import load_dotenv
 from keyring.errors import KeyringError, PasswordDeleteError
 
-# The downloaded app gets its own entries: macOS asks for permission when one
-# program reads Keychain items that another one created.
-SERVICE = "AC Menu" if getattr(sys, "frozen", False) else "ge-ac"
+
+
+def _service() -> str:
+    """The name of our Keychain entries.
+
+    Each packaged program gets its own: macOS asks for permission when one
+    program reads Keychain items that another one created, and logging out of
+    one app shouldn't log out the other.
+    """
+    if not getattr(sys, "frozen", False):
+        return "ge-ac"
+    return "AC Control" if Path(sys.executable).name == "ac-helper" else "AC Menu"
+
+
+SERVICE = _service()
 ACCOUNT_KEY = "account"
 
 _LOGGER = logging.getLogger(__name__)

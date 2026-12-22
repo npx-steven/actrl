@@ -38,7 +38,7 @@ final class HelperClient: DeviceClient {
         let repository = URL(filePath: #filePath).appending(path: "../../../..").standardized
         return repository.appending(path: ".venv/bin/ac-helper")
         #else
-        return Bundle.main.bundleURL.appending(path: "Contents/Helpers/ac-helper/ac-helper")
+        return Bundle.main.bundleURL.appending(path: "Contents/Resources/ac-helper/ac-helper")
         #endif
     }
 
