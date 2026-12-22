@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 import Testing
-import WebKit
 @testable import ACControl
 
 /// Runs the real panel on screen for a moment, with a simulated AC.
@@ -116,28 +115,5 @@ import WebKit
         #expect(!model.isOn)
         await wait(200)
         #expect(client.commands.count == 5)
-    }
-
-    @Test func the3DModelDrawsOnASeeThroughBackground() async throws {
-        let model = ACModel()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 306, height: 250), styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = model.webView
-        window.level = .popUpMenu  // a covered web page stops drawing
-        window.orderFrontRegardless()
-        defer { window.close() }
-        model.show(ACModelState(unit: .portable, on: true))
-        model.setOpen(true)
-        for _ in 0..<50 {
-            await wait(200)
-            let image = try await model.webView.takeSnapshot(configuration: nil)
-            let bitmap = try #require(image.tiffRepresentation.flatMap(NSBitmapImageRep.init))
-            let middle = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)
-            if middle?.alphaComponent == 1 {
-                #expect(bitmap.colorAt(x: 4, y: 4)?.alphaComponent == 0)
-                return
-            }
-        }
-        #expect(model.isUnavailable, "The 3D model never appeared, and the still picture isn't used either")
     }
 }

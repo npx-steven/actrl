@@ -33,10 +33,12 @@ final class ACModel: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     /// 3D doesn't work here: show the still picture instead.
     private(set) var isUnavailable = false
 
-    @ObservationIgnored lazy var webView = WKWebView()
+    @ObservationIgnored lazy var webView: WKWebView = PictureWebView()
     @ObservationIgnored private var state = ACModelState()
     @ObservationIgnored private var isLoaded = false
     @ObservationIgnored private var isOpen = false
+    @ObservationIgnored private var crashes = 0
+    @ObservationIgnored private var loadLimit: Task<Void, Never>?
 
     /// Without 3D it shows the still pictures, which is what tests use.
     init(uses3D: Bool = true) {
@@ -76,6 +78,11 @@ final class ACModel: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             return
         }
         webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+        loadLimit?.cancel()
+        loadLimit = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(15))
+            if !Task.isCancelled, let self, !isLoaded { isUnavailable = true }
+        }
     }
 
     private func run(_ script: String, _ value: Any) {
@@ -104,7 +111,16 @@ final class ACModel: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         }
     }
 
-    func webViewWebContentProcessDidTerminate(_: WKWebView) { load() }
+    func webViewWebContentProcessDidTerminate(_: WKWebView) {
+        crashes += 1
+        if crashes < 4 { load() } else { isUnavailable = true }
+    }
+}
+
+/// Only for looking at and dragging: it never takes the keyboard or shows a web menu.
+private final class PictureWebView: WKWebView {
+    override var acceptsFirstResponder: Bool { false }
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) { menu.removeAllItems() }
 }
 
 struct ACModelView: NSViewRepresentable {
