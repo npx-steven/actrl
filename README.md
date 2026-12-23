@@ -2,6 +2,8 @@
 
 Control a GE air conditioner from your Mac's menu bar.
 
+<img src="docs/ac-control.gif" width="404" alt="AC Control turning on a portable air conditioner: the power button lights up, the lid of the 3D model opens and snowflakes come out.">
+
 Unofficial: not made by or affiliated with GE Appliances. It uses your SmartHQ
 account, so set the AC up in GE's SmartHQ app first.
 
