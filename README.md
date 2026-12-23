@@ -54,7 +54,11 @@ settings or to quit. If you can't see it because your menu bar is full, open ACt
 the settings.
 
 ACtrl opens by itself when you log in to your Mac. To stop that, turn off **Open at login** in
-Settings › General. To update ACtrl, download the new version and replace the old one.
+Settings › General.
+
+To update ACtrl, download the new version and replace the old one. macOS treats it as a new app, so
+you may have to click **Open Anyway** again. It can also ask twice for your Mac's password, so that
+ACtrl can use your saved login. That is normal: enter it and choose **Always Allow**.
 
 ## Features
 

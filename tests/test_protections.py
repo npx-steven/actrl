@@ -13,8 +13,9 @@ from protections import MemoryKeyring, RealNetworkError
 
 def test_keychain_is_in_memory(keychain):
     assert isinstance(keyring.get_keyring(), MemoryKeyring)
-    accounts.save_token("name@example.com", "a-token")
-    assert list(keychain.values()) == ["a-token"]
+    accounts.save_account(accounts.Account("name@example.com", token="a-token"))
+    [saved] = keychain.values()
+    assert "a-token" in saved
 
 
 @pytest.fixture

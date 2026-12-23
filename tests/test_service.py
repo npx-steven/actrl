@@ -22,7 +22,16 @@ from ge_ac import accounts, service
 from ge_ac.accounts import Account
 from ge_ac.controller import AcOfflineError, CommandRejectedError, NoAnswerError
 from ge_ac.service import AcService
-from simulated_ge import EMAIL, PASSWORD, SAVED_TOKEN, portable, run, wait_until, window
+from simulated_ge import (
+    EMAIL,
+    PASSWORD,
+    SAVED_TOKEN,
+    portable,
+    run,
+    saved_token,
+    wait_until,
+    window,
+)
 
 POWER = ErdCode.AC_POWER_STATUS
 TARGET = ErdCode.AC_TARGET_TEMPERATURE
@@ -554,7 +563,7 @@ def test_ge_refuses_a_command_for_lack_of_a_login(cloud, ac, logged_in, code, re
         assert helper.updates("state")[0]["state"]["on"] is False
 
     scenario(action)
-    assert accounts.load_token(EMAIL) in cloud.tokens
+    assert saved_token() in cloud.tokens
 
 
 @pytest.mark.parametrize("code, reason", REFUSALS)
@@ -683,7 +692,7 @@ def test_login(cloud, keychain):
 
     scenario(action)
     assert accounts.load_account() == Account(EMAIL, "US")
-    assert accounts.load_token(EMAIL) in cloud.tokens
+    assert saved_token() in cloud.tokens
     assert PASSWORD not in repr(keychain)
 
 
@@ -752,7 +761,7 @@ def test_failed_login_while_connected_changes_nothing(cloud, logged_in, details)
 
     scenario(action)
     assert accounts.load_account() == logged_in
-    assert accounts.load_token(EMAIL) in cloud.tokens
+    assert saved_token() in cloud.tokens
 
 
 def test_login_without_internet(cloud):
@@ -866,7 +875,6 @@ def test_cancel_login_waiting_for_ge(cloud):
 
     scenario(action)
     assert accounts.load_account() is None
-    assert accounts.load_token(EMAIL) is None
 
 
 def test_two_logins_back_to_back(cloud, ac):
@@ -884,7 +892,7 @@ def test_two_logins_back_to_back(cloud, ac):
 
     scenario(action)
     assert accounts.load_account() == Account(OTHER_EMAIL, "EU")
-    assert accounts.load_token(EMAIL) is None
+    assert cloud.tokens[saved_token()] == OTHER_EMAIL
 
 
 def test_three_logins_while_the_first_needs_a_code(cloud):
@@ -1121,7 +1129,11 @@ def test_token_arriving_after_logout_is_not_saved(cloud, logged_in, keychain, ho
         await asyncio.sleep(0.5)
 
     scenario(action)
-    assert (accounts.SERVICE, EMAIL) not in keychain
+    if how == "logout":
+        assert keychain == {}
+    else:
+        assert accounts.load_account() == Account(OTHER_EMAIL, "EU")
+        assert cloud.tokens[saved_token()] == OTHER_EMAIL
 
 
 async def token_refresh_starts(helper, cloud, when: str) -> None:
@@ -1155,7 +1167,7 @@ def test_same_account_login_during_a_token_refresh(cloud, logged_in, when, answe
         await asyncio.sleep(0.1)
 
     scenario(action)
-    token = accounts.load_token(EMAIL)
+    token = saved_token()
     assert cloud.first_token(token) != SAVED_TOKEN, "saved the old connection's token"
     assert token in cloud.tokens, "GE no longer accepts the saved token"
 
@@ -1172,18 +1184,18 @@ def test_reconnect_during_a_token_refresh(cloud, logged_in, when):
 
     async def action(helper):
         await token_refresh_starts(helper, cloud, when)
-        old = accounts.load_token(EMAIL)
+        old = saved_token()
         await helper.succeed(reconnect=True)
         await asyncio.sleep(0.05)
         cloud.refresh_gate.set()
         await wait_until(lambda: len(cloud.sockets) == (1 if when == "first connection" else 2))
         await helper.connection(CONNECTED)
         await helper.succeed(set={"on": True})
-        assert accounts.load_token(EMAIL) != old
+        assert saved_token() != old
         assert LOGGED_OUT not in helper.sent
 
     scenario(action)
-    assert accounts.load_token(EMAIL) in cloud.tokens
+    assert saved_token() in cloud.tokens
 
 
 def test_quitting_during_a_token_refresh(cloud, logged_in):
@@ -1194,7 +1206,7 @@ def test_quitting_during_a_token_refresh(cloud, logged_in):
         asyncio.get_running_loop().call_later(0.1, cloud.refresh_gate.set)
 
     scenario(action)
-    assert accounts.load_token(EMAIL) in cloud.tokens
+    assert saved_token() in cloud.tokens
 
 
 # Leaving an AC behind
@@ -1423,7 +1435,6 @@ def test_token_survives_leaving_as_the_sdk_wakes_up(cloud, logged_in, command, w
     async def lost_after(turns: int) -> bool:
         cloud.tokens[SAVED_TOKEN] = EMAIL
         accounts.save_account(logged_in)
-        accounts.save_token(EMAIL, SAVED_TOKEN)
         sent = []
         helper = AcService(sent.append)
         running = asyncio.create_task(helper.run())
@@ -1446,7 +1457,7 @@ def test_token_survives_leaving_as_the_sdk_wakes_up(cloud, logged_in, command, w
         running.cancel()
         await asyncio.wait({running}, timeout=6)
         assert running.done()
-        return accounts.load_token(EMAIL) not in cloud.tokens or LOGGED_OUT in sent
+        return saved_token() not in cloud.tokens or LOGGED_OUT in sent
 
     async def go():
         lost = [turns for turns in range(0, 60, 1 if not wait else 3) if await lost_after(turns)]
@@ -1504,7 +1515,6 @@ def test_cancelling_run_just_after_a_command(cloud, logged_in, sessions, command
 
     async def still_running_after(turns: int) -> bool:
         accounts.save_account(logged_in)
-        accounts.save_token(EMAIL, SAVED_TOKEN)
         sent = []
         helper = AcService(sent.append)
         running = asyncio.create_task(helper.run())
@@ -1544,6 +1554,65 @@ def test_crash_ends_run(cloud, logged_in, monkeypatch):
         assert running.done() and running.exception() is not None
 
     run(go())
+
+
+def test_keychain_is_read_only_once(cloud, logged_in, keychain, monkeypatch):
+    """After an update, macOS asks the user about every read."""
+    reads = []
+    original = keyring.get_password
+
+    def read(*args):
+        reads.append(args)
+        return original(*args)
+
+    monkeypatch.setattr(keyring, "get_password", read)
+
+    async def action(helper):
+        await helper.connection(CONNECTED)
+        sockets = len(cloud.sockets)
+        await helper.succeed(reconnect=True)
+        await wait_until(lambda: len(cloud.sockets) > sockets and cloud.open_sockets)
+        await helper.succeed(login=LOGIN)
+        await helper.connection(CONNECTED)
+
+    scenario(action)
+    assert reads == [(accounts.SERVICE, accounts.ACCOUNT_KEY)]
+    assert len(keychain) == 1
+
+
+def test_stays_logged_in_when_a_new_token_cannot_be_saved(cloud, logged_in, monkeypatch):
+    """GE accepts each token once, so the next connection needs the unsaved one."""
+    cloud.revoke_used = True
+
+    def refuse(*_):
+        raise KeyringError("locked")
+
+    monkeypatch.setattr(keyring, "set_password", refuse)
+
+    async def action(helper):
+        await helper.connection(CONNECTED)
+        await wait_until(lambda: helper.service.account.token != SAVED_TOKEN)
+        sockets = len(cloud.sockets)
+        await helper.succeed(reconnect=True)
+        await wait_until(lambda: len(cloud.sockets) > sockets and cloud.open_sockets)
+        await helper.succeed(set={"on": True})
+        assert LOGGED_OUT not in helper.sent
+
+    scenario(action)
+
+
+def test_saved_login_without_a_token(cloud, keychain):
+    """Versions before 1.0 kept the token in an entry of its own."""
+    login = json.dumps({"email": EMAIL, "region": "US"})
+    keychain[accounts.SERVICE, accounts.ACCOUNT_KEY] = login
+
+    async def action(helper):
+        await helper.connection(LOGGED_OUT)
+        await helper.succeed(login=LOGIN)
+        await helper.connection(CONNECTED)
+
+    scenario(action)
+    assert cloud.tokens[saved_token()] == EMAIL
 
 
 def test_saved_token_used_first(cloud, logged_in):

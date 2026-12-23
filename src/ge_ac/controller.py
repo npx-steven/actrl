@@ -39,7 +39,7 @@ from gehomesdk import (
     ErdOnOff,
 )
 
-from ge_ac.accounts import Account, load_token, save_token
+from ge_ac.accounts import Account, save_account
 from ge_ac.capabilities import (
     AC_TYPES,
     FAN_VALUES,
@@ -160,7 +160,8 @@ async def log_in(
 ) -> None:
     """Log in with the password and save GE's token for later connections.
 
-    Nothing is saved unless the whole login succeeds.
+    The token is also filled in on the account. Nothing is saved unless the whole
+    login succeeds.
 
     Args:
         account: Who to log in as, including the password.
@@ -198,7 +199,8 @@ async def log_in(
                     raise  # The code was right, but GE wants something else first.
                 except GeAuthFailedError as e:
                     on_bad_code(WrongCodeError(str(e)))
-    if not save_token(account.email, token["refresh_token"]):
+    account.token = token["refresh_token"]
+    if not save_account(account):
         raise KeychainError()
 
 
@@ -209,8 +211,7 @@ class AcController:
     disconnect(). To reconnect after that, make a new one.
 
     Attributes:
-        email: The account's email, which its token is saved under.
-        region: The account's region, "US" or "EU".
+        account: Whose AC this is. Its token is replaced whenever GE sends a new one.
         appliance_id: The only AC to use, or None for the first one that reports.
         changed: Set whenever the connection or the AC's values may have changed.
         save_tokens: Whether to save new tokens. Turn it off once the user has
@@ -232,12 +233,11 @@ class AcController:
 
         Args:
             account: Whose AC to control. Its password isn't used: log_in() must
-                have saved a token before.
+                have filled in its token before.
             appliance_id: Only use this AC. Without it, the first one to report in.
             changed: An event to share with the caller. See the class attributes.
         """
-        self.email = account.email
-        self.region = account.region
+        self.account = account
         self.appliance_id = appliance_id
         self.changed = changed or asyncio.Event()
         self.save_tokens = True
@@ -296,13 +296,12 @@ class AcController:
             timeout: How many seconds to wait for the AC.
 
         Raises:
-            LoginRequiredError: There is no saved token, or GE no longer accepts it.
+            LoginRequiredError: The account has no token, or GE no longer accepts it.
             NoApplianceError: The account has no AC that we can use.
             AcOfflineError: GE knows the AC, but the AC didn't report in time.
             ConnectionError: GE can't be reached.
         """
-        refresh_token = load_token(self.email)
-        if refresh_token is None:
+        if not self.account.token:
             raise LoginRequiredError()
         self.session = aiohttp.ClientSession()
 
@@ -312,7 +311,8 @@ class AcController:
         async def on_token(new_token: str) -> None:
             """Save the newest token: GE can replace it on any refresh."""
             if self.save_tokens:
-                save_token(self.email, new_token)
+                self.account.token = new_token
+                save_account(self.account)
 
         ready = asyncio.Event()  # Stop waiting: the AC is here, or never will be.
         listed = False  # Whether GE has sent the account's list of appliances.
@@ -350,10 +350,10 @@ class AcController:
             self.changed.set()
 
         client = self.client = SmartHqClient(
-            self.email,
+            self.account.email,
             password="",
-            region=self.region,
-            refresh_token=refresh_token,
+            region=self.account.region,
+            refresh_token=self.account.token,
             max_retries=None,  # Keep trying after the first connection.
             list_frequency=LIST_SECONDS,
         )

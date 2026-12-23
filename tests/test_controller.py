@@ -1,6 +1,7 @@
 """Logging in, saving tokens, and the connection's life from connect to disconnect."""
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 from gehomesdk import GeAuthFailedError
@@ -8,17 +9,21 @@ from gehomesdk import GeAuthFailedError
 from ge_ac import accounts
 from ge_ac.accounts import Account
 from ge_ac.controller import AcController, LoginRequiredError, log_in
-from simulated_ge import EMAIL, PASSWORD, SAVED_TOKEN, portable, run, wait_until
+from simulated_ge import EMAIL, PASSWORD, SAVED_TOKEN, portable, run, saved_token, wait_until
 
-LOGGED_IN = Account(EMAIL, "US")
 WITH_PASSWORD = Account(EMAIL, "US", PASSWORD)
+
+
+def new_controller() -> AcController:
+    """A controller for the saved login. Without one, for an account with no token."""
+    return AcController(accounts.load_account() or Account(EMAIL, "US"))
 
 
 def controlled(action):
     """Connect, run action(controller), and disconnect."""
 
     async def scenario():
-        ac = AcController(LOGGED_IN)
+        ac = new_controller()
         try:
             await ac.connect(timeout=3)
             return await action(ac)
@@ -36,7 +41,7 @@ async def target(ac):
 
 
 def test_not_connected(cloud):
-    ac = AcController(LOGGED_IN)
+    ac = new_controller()
     assert not ac.is_connected
     assert not ac.is_online
     with pytest.raises(ConnectionError):
@@ -45,7 +50,7 @@ def test_not_connected(cloud):
 
 def test_after_disconnect(cloud, logged_in):
     async def scenario():
-        ac = AcController(LOGGED_IN)
+        ac = new_controller()
         await ac.connect(timeout=3)
         assert ac.is_connected and ac.is_online
         await ac.disconnect()
@@ -64,7 +69,7 @@ def test_silent_ac_times_out(cloud, ac, logged_in):
     ac.reports = False
 
     async def scenario():
-        controller = AcController(LOGGED_IN)
+        controller = new_controller()
         try:
             with pytest.raises(ConnectionError):
                 await controller.connect(timeout=0.2)
@@ -79,7 +84,7 @@ def test_no_internet(cloud, logged_in):
     with pytest.raises(Exception) as error:
         controlled(target)
     assert not isinstance(error.value, (LoginRequiredError, TimeoutError))
-    assert accounts.load_token(EMAIL) == SAVED_TOKEN
+    assert saved_token() == SAVED_TOKEN
 
 
 def test_is_connected_during_a_dropped_connection(cloud, logged_in):
@@ -114,16 +119,16 @@ def test_saved_token_needs_no_password(cloud, logged_in):
 
 def test_replaced_token_is_saved(cloud, logged_in):
     async def action(ac):
-        await wait_until(lambda: accounts.load_token(EMAIL) != SAVED_TOKEN)
+        await wait_until(lambda: saved_token() != SAVED_TOKEN)
 
     controlled(action)
-    assert accounts.load_token(EMAIL) == "token-1"
+    assert saved_token() == "token-1"
 
 
 def test_token_replaced_on_reconnect_is_saved(cloud, logged_in):
     async def action(ac):
         cloud.drop()
-        await wait_until(lambda: accounts.load_token(EMAIL) == "token-2")
+        await wait_until(lambda: saved_token() == "token-2")
 
     controlled(action)
 
@@ -149,13 +154,13 @@ async def no_code_expected():
 def log_in_as(account, ask_code=no_code_expected):
     """Log in and return the errors for codes that GE refused."""
     refused = []
-    run(log_in(account, ask_code, refused.append))
+    run(log_in(replace(account), ask_code, refused.append))
     return refused
 
 
 def test_login_saves_the_token(cloud, keychain):
     assert log_in_as(WITH_PASSWORD) == []
-    assert accounts.load_token(EMAIL) == "token-1"
+    assert saved_token() == "token-1"
     assert PASSWORD not in repr(keychain)
 
 
@@ -168,7 +173,7 @@ def test_wrong_password(cloud):
     with pytest.raises(GeAuthFailedError) as error:
         log_in_as(Account(EMAIL, "US", "wrong-password"))
     assert "wrong-password" not in str(error.value)
-    assert accounts.load_token(EMAIL) is None
+    assert saved_token() is None
 
 
 def test_verification_code(cloud):
@@ -179,7 +184,7 @@ def test_verification_code(cloud):
         return "123456"
 
     assert log_in_as(WITH_PASSWORD, ask) == []
-    assert accounts.load_token(EMAIL) == "token-1"
+    assert saved_token() == "token-1"
 
 
 def test_wrong_verification_code_is_asked_again(cloud):
@@ -187,13 +192,13 @@ def test_wrong_verification_code_is_asked_again(cloud):
     codes = ["000000", "123456"]
 
     async def ask():
-        assert accounts.load_token(EMAIL) is None, "saved before GE accepted the code"
+        assert saved_token() is None, "saved before GE accepted the code"
         return codes.pop(0)
 
     [refused] = log_in_as(WITH_PASSWORD, ask)
     assert isinstance(refused, GeAuthFailedError)
     assert codes == [] and cloud.codes_sent == 1
-    assert accounts.load_token(EMAIL) == "token-1"
+    assert saved_token() == "token-1"
 
 
 def test_giving_up_on_the_code_saves_nothing(cloud):
@@ -207,7 +212,7 @@ def test_giving_up_on_the_code_saves_nothing(cloud):
 
     with pytest.raises(GivingUp):
         log_in_as(WITH_PASSWORD, ask)
-    assert accounts.load_token(EMAIL) is None
+    assert saved_token() is None
 
 
 def test_second_portable_does_not_break_status(cloud, logged_in):

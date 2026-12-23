@@ -40,9 +40,8 @@ def cloud(monkeypatch, ac):
 @pytest.fixture
 def logged_in():
     """A login saved earlier: account and token, no password."""
-    account = accounts.Account(EMAIL, "US")
+    account = accounts.Account(EMAIL, "US", token=SAVED_TOKEN)
     accounts.save_account(account)
-    accounts.save_token(EMAIL, SAVED_TOKEN)
     return account
 
 
