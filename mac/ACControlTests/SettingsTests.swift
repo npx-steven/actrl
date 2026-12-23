@@ -230,6 +230,38 @@ struct ShortcutTests {
         recorder.cancel()
     }
 
+    @Test func aSavedOneThatIsTakenSaysSoAndIsTriedAgain() {
+        let first = recorder()
+        first.start()
+        first.type(press(kVK_F6, .control))
+        #expect(!first.isBlocked)
+        first.clear()
+        #expect(!first.isBlocked, "without a shortcut nothing is wrong")
+        first.start()
+        first.type(press(kVK_F6, .control))
+
+        // Another app takes it before the next launch
+        keys.taken = ["⌃F6"]
+        keys.registered = []
+        let recorder = recorder()
+        #expect(recorder.isBlocked && recorder.shortcut?.text == "⌃F6")
+        recorder.start()
+        #expect(!recorder.isBlocked, "while recording, the old one doesn't matter")
+        recorder.cancel()
+        #expect(recorder.isBlocked)
+
+        // Then that app quits
+        keys.taken = []
+        recorder.refresh()
+        #expect(!recorder.isBlocked && keys.registered == ["⌃F6"])
+        recorder.refresh()
+        #expect(keys.registered == ["⌃F6"], "one that works is left alone")
+        recorder.start()
+        recorder.refresh()
+        #expect(keys.registered.isEmpty, "typing it now must not open the popover")
+        recorder.cancel()
+    }
+
     @Test func showsModifiersInMacOrder() {
         let shortcut = Shortcut(press(kVK_LeftArrow, [.command, .shift, .option, .control]))
         #expect(shortcut?.text == "⌃⌥⇧⌘←")

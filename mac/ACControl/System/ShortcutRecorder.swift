@@ -24,7 +24,8 @@ final class ShortcutRecorder {
     @ObservationIgnored private let register: (Shortcut) -> AnyObject?
 
     /// Keeps the shortcut working for as long as it is here.
-    @ObservationIgnored private var registration: AnyObject?
+    private var registration: AnyObject?
+
     /// Watches the keyboard and mouse while recording.
     @ObservationIgnored private var keys: Any?
     /// Watches for the window losing the keyboard while recording.
@@ -34,7 +35,7 @@ final class ShortcutRecorder {
 
     /// Reads the saved shortcut and makes it work.
     ///
-    /// If macOS refuses it now, it still shows in Settings but does nothing.
+    /// If macOS refuses it now, ``isBlocked`` says so and ``refresh()`` can try again.
     ///
     /// - Parameters:
     ///   - store: Where the shortcut is saved.
@@ -58,6 +59,16 @@ final class ShortcutRecorder {
                 keyCode: UInt32(shortcut.keyCode), carbonModifiers: shortcut.carbonModifiers, action: action
             )
         }
+    }
+
+    /// Whether there is a shortcut that doesn't work, because another app or macOS uses it.
+    var isBlocked: Bool { shortcut != nil && registration == nil && !isRecording }
+
+    /// Tries a blocked shortcut again.
+    ///
+    /// The app that used it may have quit since.
+    func refresh() {
+        if isBlocked { registration = shortcut.flatMap(register) }
     }
 
     /// Begins to record a new shortcut.

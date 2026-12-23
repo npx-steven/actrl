@@ -46,7 +46,12 @@ struct GeneralPane: View {
                 }
             }
             SettingsSection(title: "Keyboard") {
-                SettingsRow(label: "Open AC Control", detail: "Opens the controls from any app.") {
+                SettingsRow(
+                    label: "Open AC Control",
+                    detail: shortcut.isBlocked
+                        ? "Doesn’t work now, because another app or macOS uses this shortcut."
+                        : "Opens the controls from any app."
+                ) {
                     ShortcutField(shortcut: shortcut)
                 }
             }

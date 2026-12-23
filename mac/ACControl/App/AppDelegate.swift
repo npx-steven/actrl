@@ -88,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             content: SettingsView(model: model, loginItem: loginItem, shortcut: shortcut, notifier: notifier)
         ) {
             loginItem.refresh()
+            shortcut.refresh()
             Task { await notifier.refresh() }
         }
         // These parts aren't SwiftUI views, so nothing updates them by itself.

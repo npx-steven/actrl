@@ -30,7 +30,8 @@ extension OnScreenTests { @Suite struct SettingsWindowTests {
         let model = AppModel(client: client, settings: settings)
         let center = Center(), service = SimulatedLoginItem(.enabled)
         let notifier = Notifier(model: model, center: center), loginItem = LoginItem(service: service)
-        let shortcut = ShortcutRecorder(store: settings.store) { _ in NSObject() }
+        var isTaken = false
+        let shortcut = ShortcutRecorder(store: settings.store) { _ in isTaken ? nil : NSObject() }
         var shows = 0
         let controller = SettingsWindow(settings: settings, content: SettingsView(
             model: model, loginItem: loginItem, shortcut: shortcut, notifier: notifier
@@ -52,7 +53,15 @@ extension OnScreenTests { @Suite struct SettingsWindowTests {
         shortcut.start()
         await wait(300)
         try save(window, "general-recording")
+        shortcut.type(try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.control, .option], timestamp: 0, windowNumber: 0,
+            context: nil, characters: "t", charactersIgnoringModifiers: "t", isARepeat: false, keyCode: 17
+        )))
+        #expect(!shortcut.isRecording && !shortcut.isBlocked)
+        isTaken = true
+        shortcut.start()
         shortcut.cancel()
+        #expect(shortcut.isBlocked)
         center.current = .denied
         await notifier.refresh()
         service.status = .requiresApproval
