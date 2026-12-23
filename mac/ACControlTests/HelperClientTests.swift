@@ -1,0 +1,72 @@
+import Foundation
+import Testing
+@testable import ACControl
+
+/// Runs small shell scripts in place of the Python helper.
+struct HelperClientTests {
+    private final class Events { var all: [DeviceEvent] = [] }
+
+    private func client(_ script: String, retry: Duration = .seconds(30)) throws -> (HelperClient, Events) {
+        let file = FileManager.default.temporaryDirectory.appending(path: "helper-\(UUID().uuidString)")
+        try Data("#!/bin/sh\n\(script)\n".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+        let client = HelperClient(program: file, retryDelays: [retry])
+        let events = Events()
+        client.onEvent = { events.all.append($0) }
+        return (client, events)
+    }
+
+    @Test func readsUpdatesInOrderEvenInPieces() async throws {
+        let (client, events) = try client(#"""
+        printf '{"connection": "conn'; sleep 0.05; printf 'ecting"}\n{"account": null}\n'
+        echo 'not json'; echo '{"connection": "connected"}'; cat > /dev/null
+        """#)
+        client.start()
+        await eventually { events.all.count == 3 }
+        #expect(events.all == [.connection(.connecting), .account(nil), .connection(.connected)])
+        client.stop()
+    }
+
+    @Test func matchesRepliesToCommands() async throws {
+        // Answers the first two commands in reverse order
+        let (client, _) = try client(#"""
+        read a; read b
+        echo '{"id": 2, "ok": true}'; echo '{"id": 1, "ok": false, "error": "The AC is offline"}'; cat > /dev/null
+        """#)
+        client.start()
+        let first = Task { try await client.send(.set(Changes(on: true))) }
+        let second = Task { try await client.send(.reconnect) }
+        try await second.value
+        await #expect(throws: DeviceError(message: "The AC is offline")) { try await first.value }
+        client.stop()
+    }
+
+    @Test func aStoppedHelperFailsItsCommandsAndStartsAgain() async throws {
+        let (client, events) = try client(#"echo '{"connection": "connected"}'; read line"#, retry: .milliseconds(50))
+        client.start()
+        await eventually { events.all == [.connection(.connected)] }
+        await #expect(throws: DeviceError.helperStopped) { try await client.send(.reconnect) }
+        await eventually { events.all == [.connection(.connected), .connection(.offline), .connection(.connected)] }
+        client.stop()
+    }
+
+    @Test func aMissingHelperIsOffline() async throws {
+        let client = HelperClient(program: URL(filePath: "/nowhere/ac-helper"), retryDelays: [.seconds(30)])
+        let events = Events()
+        client.onEvent = { events.all.append($0) }
+        client.start()
+        #expect(events.all == [.connection(.offline)])
+        await #expect(throws: DeviceError.helperStopped) { try await client.send(.reconnect) }
+        client.stop()
+    }
+
+    @Test func stoppingEndsTheHelper() async throws {
+        let marker = FileManager.default.temporaryDirectory.appending(path: "ended-\(UUID().uuidString)")
+        let (client, events) = try client(#"echo '{"connection": "connected"}'; cat > /dev/null; touch '\#(marker.path)'"#)
+        client.start()
+        await eventually { events.all.count == 1 }
+        client.stop()
+        await eventually { FileManager.default.fileExists(atPath: marker.path) }
+        #expect(events.all.count == 1)
+    }
+}
