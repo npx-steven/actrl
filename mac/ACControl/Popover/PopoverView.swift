@@ -1,13 +1,22 @@
 import SwiftUI
 
+/// Everything in the popover: the room's temperature, the AC, its controls and the status.
+///
+/// It shows only the controls the AC has.
 struct PopoverView: View {
+    /// What to show, and what the controls change.
     let model: AppModel
+    /// The 3D model of the AC.
     let picture: ACModel
+    /// Whether the popover is open, and how it was opened.
     var visit = PopoverVisit()
+    /// Opens Settings.
     var onSettings: () -> Void = {}
 
     @Environment(\.colorSchemeContrast) private var contrast
+    /// Whether the power button has the keyboard.
     @FocusState private var isPowerFocused: Bool
+    /// Decides what VoiceOver says about the connection.
     @State private var news = ConnectionNews()
 
     var body: some View {
@@ -15,7 +24,8 @@ struct PopoverView: View {
             header
             ACPicture(picture: picture, unit: model.pictureState.unit, isOn: model.isOn)
             controls
-                .compositingGroup()  // dims as one picture, so black text on white stays black
+                // Dim everything as one picture, so black text on white stays black.
+                .compositingGroup()
                 .opacity(model.isOn ? 1 : Theme.Opacity.off(contrast))
                 .disabled(!model.isReachable)
             StatusFooter(status: model.status, text: model.statusText, onSettings: onSettings)
@@ -26,7 +36,8 @@ struct PopoverView: View {
         .environment(\.colorScheme, .dark)
         .environment(\.isKeyboardDriven, visit.isByShortcut)
         .fixedSize()
-        .task(id: visit.isOpen) {  // after the button has learned that it takes focus
+        // This runs after the button has learned that it can take the keyboard.
+        .task(id: visit.isOpen) {
             isPowerFocused = visit.isOpen && visit.isByShortcut
         }
         .onChange(of: model.connection, initial: true) {
@@ -36,6 +47,7 @@ struct PopoverView: View {
         }
     }
 
+    /// The room's temperature and the power button.
     private var header: some View {
         HStack(spacing: 6) {
             Image(.thermometer).foregroundStyle(Theme.Colors.textSecondary)
@@ -59,9 +71,11 @@ struct PopoverView: View {
         }
     }
 
+    /// The temperature card, and a section for everything the AC can change.
     private var controls: some View {
         VStack(spacing: Theme.Space.sections) {
-            TemperatureCard(model: model).zIndex(1)  // its help tag covers its neighbors
+            // In front, because its help tag covers its neighbors.
+            TemperatureCard(model: model).zIndex(1)
             if let capabilities = model.capabilities {
                 ControlSection(title: "Mode") {
                     ChoiceRow(items: capabilities.modes, spacing: Theme.Space.grid, action: model.pick) { mode in
@@ -91,8 +105,14 @@ struct PopoverView: View {
     }
 }
 
+/// A small heading with a control under it.
 private struct ControlSection<Content: View>: View {
+    /// The heading.
+    ///
+    /// VoiceOver says it as the name of the group.
     let title: String
+
+    /// The control.
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -111,8 +131,11 @@ private struct ControlSection<Content: View>: View {
 
 /// The 3D model, or a still picture of the same kind of AC if 3D doesn't work.
 private struct ACPicture: View {
+    /// The 3D model.
     let picture: ACModel
+    /// The kind of AC, for the still picture.
     let unit: ACModelState.Unit
+    /// Whether the AC is on, for the still picture.
     let isOn: Bool
 
     var body: some View {
@@ -124,7 +147,8 @@ private struct ACPicture: View {
                         .init(color: .clear, location: 1),
                     ], startPoint: .top, endPoint: .bottom))
             } else {
-                ACModelView(model: picture)  // the web page fades itself
+                // No mask here, because the web page fades itself.
+                ACModelView(model: picture)
             }
         }
         .frame(width: Theme.Size.modelWidth, height: Theme.Size.modelHeight)

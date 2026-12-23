@@ -1,7 +1,7 @@
 [project]
 name = "ge-ac"
 version = "0.1.0"
-description = "Add your description here"
+description = "The Python helper behind AC Control, a Mac menu bar app for GE air conditioners"
 readme = "README.md"
 authors = [
     { name = "Steven", email = "106054873+stevenpartida@users.noreply.github.com" }
@@ -11,16 +11,10 @@ dependencies = [
     "aiohttp>=3.14.5",
     "gehomesdk>=2026.12.0",
     "keyring>=25.7.0",
-    "pyobjc-framework-cocoa>=13.1",
-    "pyobjc-framework-servicemanagement>=13.1",
-    "python-dotenv>=1.2.4",
-    "rumps>=0.4.0",
 ]
 
 [project.scripts]
-ac = "ge_ac.cli:main"
 ac-helper = "ge_ac.service:main"
-ac-menu = "ge_ac.menubar:main"
 
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14.0"]

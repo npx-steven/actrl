@@ -1,9 +1,17 @@
 import SwiftUI
 
+/// What is inside the Settings window: the part that the toolbar picked.
 struct SettingsView: View {
+    /// What the app knows about the AC.
+    ///
+    /// It also has the app's own choices.
     let model: AppModel
+
+    /// The "Open at login" setting.
     let loginItem: LoginItem
+    /// The shortcut that opens the popover.
     let shortcut: ShortcutRecorder
+    /// Whether macOS lets the app send notifications.
     let notifier: Notifier
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,6 +28,7 @@ struct SettingsView: View {
             }
         }
         .modifier(FadeIn(isOn: !reduceMotion))
+        // A new identity for each part, so that it appears anew and fades in.
         .id(model.settings.pane)
         .padding(EdgeInsets(top: 18, leading: 23, bottom: 23, trailing: 23))
         .frame(width: 600)
@@ -30,8 +39,14 @@ struct SettingsView: View {
     }
 }
 
+/// Fades a view in when it appears.
 private struct FadeIn: ViewModifier {
+    /// Whether to fade.
+    ///
+    /// If not, the view is simply there.
     let isOn: Bool
+
+    /// Whether the view has appeared.
     @State private var isShown = false
 
     func body(content: Content) -> some View {
@@ -41,7 +56,9 @@ private struct FadeIn: ViewModifier {
     }
 }
 
-/// Black with a fainter glow than the popover's. The title bar above it is plain black.
+/// The window's background: black with a fainter glow than the popover's.
+///
+/// The title bar above it is plain black.
 private struct SettingsSurface: View {
     var body: some View {
         ZStack {

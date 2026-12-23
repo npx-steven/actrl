@@ -4,12 +4,12 @@ import pytest
 
 from ge_ac import accounts, controller
 from protections import MemoryKeyring, protect
-from simulated_ge import EMAIL, PASSWORD, SAVED_TOKEN, SimCloud, portable
+from simulated_ge import EMAIL, SAVED_TOKEN, SimCloud, portable
 
 
 @pytest.fixture(autouse=True)
 def protections(monkeypatch):
-    """Blocks the real Keychain, network and .env. Yields (fake Keychain, blocked)."""
+    """Blocks the real Keychain and network. Yields (fake Keychain, blocked)."""
     saved, blocked = protect(monkeypatch)
     assert keyring.get_keyring() is saved
     # The SDK shares appliances between clients, so they'd leak between tests
@@ -47,16 +47,6 @@ def logged_in():
 
 
 @pytest.fixture
-def cli_env(monkeypatch):
-    monkeypatch.setenv("SMARTHQ_EMAIL", EMAIL)
-    monkeypatch.setenv("SMARTHQ_PASS", PASSWORD)
-    monkeypatch.setenv("SMARTHQ_REGION", "US")
-
-
-@pytest.fixture
 def quick_timeout(monkeypatch):
-    """Give up on an unanswered command after 0.3 s instead of 10 to 15."""
-    monkeypatch.setattr(controller, "COMMAND_SECONDS", 0.3, raising=False)
-    wait_for = getattr(controller.AcController, "_wait_for", None)
-    if wait_for is not None and wait_for.__defaults__:
-        monkeypatch.setattr(wait_for, "__defaults__", (0.3,))
+    """Give up on an unanswered command after 0.3 s instead of 10."""
+    monkeypatch.setattr(controller, "COMMAND_SECONDS", 0.3)

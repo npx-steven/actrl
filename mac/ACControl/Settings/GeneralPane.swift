@@ -1,11 +1,17 @@
 import AppKit
 import SwiftUI
 
+/// The General part of Settings: everything that is about the app and not the AC.
 struct GeneralPane: View {
+    /// The app's own choices.
     @Bindable var settings: AppSettings
+    /// What the app knows about the AC, which decides the notifications to offer.
     let model: AppModel
+    /// The "Open at login" setting.
     @Bindable var loginItem: LoginItem
+    /// The shortcut that opens the popover.
     let shortcut: ShortcutRecorder
+    /// Whether macOS lets the app send notifications.
     let notifier: Notifier
 
     var body: some View {
@@ -40,7 +46,12 @@ struct GeneralPane: View {
                 }
             }
             SettingsSection(title: "Keyboard") {
-                SettingsRow(label: "Open AC Control", detail: "Opens the controls from any app.") {
+                SettingsRow(
+                    label: "Open AC Control",
+                    detail: shortcut.isBlocked
+                        ? "Doesn’t work now, because another app or macOS uses this shortcut."
+                        : "Opens the controls from any app."
+                ) {
                     ShortcutField(shortcut: shortcut)
                 }
             }
@@ -49,6 +60,7 @@ struct GeneralPane: View {
         }
     }
 
+    /// A switch for each notification that this AC can cause.
     @ViewBuilder private var notifications: some View {
         if model.capabilities?.filterAlert == true {
             alert("Filter needs cleaning", "When the unit says its filter is due.", $settings.notifiesFilter)
@@ -68,6 +80,15 @@ struct GeneralPane: View {
         }
     }
 
+    /// Makes the row for one notification.
+    ///
+    /// Turning it on also asks macOS for permission, if the user hasn't been asked yet.
+    ///
+    /// - Parameters:
+    ///   - label: The name of the notification.
+    ///   - detail: When it comes.
+    ///   - isOn: Whether the user wants it.
+    /// - Returns: The row with its switch.
     private func alert(_ label: String, _ detail: String, _ isOn: Binding<Bool>) -> some View {
         SettingsRow(label: label, detail: detail) {
             Toggle(label, isOn: isOn).toggleStyle(SwitchStyle()).accessibilityHint(detail)
@@ -78,6 +99,7 @@ struct GeneralPane: View {
         }
     }
 
+    /// The app's version and a button to quit.
     private var footer: some View {
         HStack {
             Text("AC Control \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
@@ -101,6 +123,7 @@ struct GeneralPane: View {
 }
 
 private extension MenuBarDisplay {
+    /// The text of the choice.
     var title: String {
         switch self {
         case .auto: "Auto"
@@ -110,6 +133,7 @@ private extension MenuBarDisplay {
         }
     }
 
+    /// What the choice does, shown under the row's name.
     var detail: String {
         switch self {
         case .auto: "Room temperature while the AC is off or in Dry or Fan, set temperature otherwise."
@@ -122,6 +146,7 @@ private extension MenuBarDisplay {
 
 /// Records and shows the shortcut, with a button to remove it.
 private struct ShortcutField: View {
+    /// The shortcut and its recording.
     let shortcut: ShortcutRecorder
 
     var body: some View {
@@ -145,6 +170,7 @@ private struct ShortcutField: View {
         }
     }
 
+    /// What the button says: the shortcut, or how recording a new one is going.
     private var text: String {
         if shortcut.isRecording { return "Type shortcut…" }
         if shortcut.isTaken { return "Shortcut in use" }

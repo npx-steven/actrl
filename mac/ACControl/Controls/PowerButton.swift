@@ -1,7 +1,12 @@
 import SwiftUI
 
+/// The round button that turns the AC on or off.
+///
+/// It is white while the AC is on.
 struct PowerButton: View {
+    /// Whether the AC is on.
     let isOn: Bool
+    /// What a click does.
     let action: () -> Void
 
     var body: some View {

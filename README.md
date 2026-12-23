@@ -7,45 +7,37 @@ account, so set the AC up in GE's SmartHQ app first.
 
 ## Menu bar app
 
-Needs macOS 13 or later.
+**AC Control** needs macOS 14 or later.
 
 1. Download the disk image from the [latest release](https://github.com/npx-steven/ge-ac-cli/releases/latest):
-   `AC-Menu-arm64.dmg` for Apple silicon (M1 and later), `AC-Menu-x86_64.dmg` for Intel.
-2. Open it and drag **AC Menu** into **Applications**.
-3. Open AC Menu. The first time, macOS says it can't verify the app, because it isn't
+   `AC-Control-arm64.dmg` for Apple silicon (M1 and later), `AC-Control-x86_64.dmg` for Intel.
+2. Open it and drag **AC Control** into **Applications**.
+3. Open AC Control. The first time, macOS says it can't verify the app, because it isn't
    signed with a paid Apple developer account. Click **Done**, then go to
    **System Settings › Privacy & Security**, scroll down and click **Open Anyway**.
-4. Log in with your SmartHQ email and password.
+4. In the window that opens, click **Log In…** and enter your SmartHQ email and password.
 
-The room temperature appears in the menu bar. AC Menu then starts whenever you log in
-to your Mac; untick **Start at Login** in its menu to stop that.
+Click the AC in the menu bar to control it. AC Control starts whenever you log in to your
+Mac; turn off **Open at login** in its settings to stop that.
 
 Your password is sent to GE and never saved. The login GE returns is kept in your Keychain.
 
-To uninstall, choose **Log Out**, then **Quit**, and move AC Menu to the Trash.
+To uninstall, choose **Log Out…** in Settings › Device, quit AC Control and move it to the Trash.
 
-## Command line
+## The code
 
-Needs [uv](https://docs.astral.sh/uv/). Create a `.env` file:
+- `mac/` is the app you see, written in Swift. Start with `ACControl/App/AppDelegate.swift`:
+  it says what each folder holds and how a change reaches the AC.
+- `src/ge_ac/` is the Python helper inside it, which talks to GE. Start with
+  `service.py`: it lists the messages that the app and the helper exchange.
+- `tests/` tests the helper with a simulated AC. Run it with `uv run pytest`,
+  which needs [uv](https://docs.astral.sh/uv/).
 
-```
-SMARTHQ_EMAIL=you@example.com
-SMARTHQ_PASS=your-password
-SMARTHQ_REGION=US
-```
-
-Then:
-
-```bash
-uv run ac login        # once
-uv run ac status       # add --json for scripts
-uv run ac power on     # or off
-uv run ac set 72
-uv run ac mode cool    # or dry, fan
-uv run ac fan auto     # or low, med, high
-```
+Python docstrings follow [Google's style](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings).
+Swift comments follow [Swift's guidelines](https://www.swift.org/documentation/api-design-guidelines/#fundamentals),
+and Xcode shows them when you Option-click a name.
 
 ## Building the app
 
-`./packaging/build.sh` builds the disk image into `dist/`. Pushing a tag such as
-`v0.1.0` builds it for both kinds of Mac and publishes a GitHub release.
+`./packaging/build.sh` builds the app and its disk image into `dist/`. It needs Xcode.
+Pushing a tag such as `v0.1.0` builds it for both kinds of Mac and publishes a GitHub release.

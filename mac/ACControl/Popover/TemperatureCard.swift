@@ -1,10 +1,19 @@
 import SwiftUI
 
+/// The set temperature between its − and + buttons.
+///
+/// For VoiceOver the number is one control that can be adjusted. With the keyboard, the arrow keys
+/// change it.
 struct TemperatureCard: View {
+    /// What to show and change.
     let model: AppModel
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
+
+    /// How often the number has been pushed against a limit.
+    ///
+    /// Each new count plays the shake once.
     @State private var bumps = 0
 
     var body: some View {
@@ -17,6 +26,7 @@ struct TemperatureCard: View {
             Spacer()
             RollingNumber(value: model.shownTarget, unit: unit)
                 .foregroundStyle(Theme.Colors.textPrimary)
+                // The unit hangs beside the number, so the number alone is centered.
                 .overlay(alignment: .topTrailing) {
                     Text(unit.symbol)
                         .font(Theme.Fonts.unit)
@@ -54,6 +64,10 @@ struct TemperatureCard: View {
         .surface(Theme.Colors.raised, border: Theme.Colors.borderSubtle, radius: Theme.Radius.card)
     }
 
+    /// Changes the temperature by one step, and shakes the number if it can't go further.
+    ///
+    /// - Parameter step: +1 for warmer or -1 for cooler.
+    /// - Returns: Whether the temperature moved, so whether holding the button should go on.
     private func step(_ step: Int) -> Bool {
         switch model.stepTarget(by: step) {
         case .changed: return true
@@ -64,6 +78,10 @@ struct TemperatureCard: View {
         }
     }
 
+    /// Says why a button does nothing now.
+    ///
+    /// - Parameter toLower: Whether it is the − button.
+    /// - Returns: The reason to show, or nil if the button works.
     private func reason(toLower: Bool) -> String? {
         if model.isTargetLocked, let mode = model.state.mode { return "Not used in \(mode.rawValue) mode" }
         guard let shown = model.shownTarget else { return nil }
@@ -73,6 +91,7 @@ struct TemperatureCard: View {
         return nil
     }
 
+    /// The set temperature as VoiceOver says it.
     private var spokenTarget: String {
         if model.isTargetLocked, let mode = model.state.mode {
             return "Temperature is not used in \(mode.rawValue) mode"
@@ -83,6 +102,7 @@ struct TemperatureCard: View {
 
 /// A short sideways shake when the temperature can't go further.
 private struct Bump: ViewModifier {
+    /// The shake plays whenever this changes.
     let trigger: Int
 
     func body(content: Content) -> some View {
@@ -94,7 +114,10 @@ private struct Bump: ViewModifier {
         }
     }
 
-    /// Straight lines between five evenly spaced points.
+    /// Works out how far to the side the number is, on straight lines between evenly spaced points.
+    ///
+    /// - Parameter progress: How much of the shake is over, from 0 to 1.
+    /// - Returns: The distance in points. Negative is to the left.
     nonisolated static func offset(at progress: Double) -> Double {
         let points = [0.0, -6, 5, -3, 1, 0]
         let position = min(max(progress, 0), 1) * 5

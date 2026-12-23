@@ -1,19 +1,31 @@
 import SwiftUI
 
+/// The button for one mode.
+///
+/// It fills with white when selected.
 struct ModeTile: View {
+    /// The mode it stands for.
     let mode: Mode
+    /// Whether the AC is in this mode.
     let isSelected: Bool
-    /// The user just picked it: play its icon's animation once.
+    /// Whether the user just picked it, which plays its icon's animation once.
     let isPicked: Bool
+    /// What a click does.
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How often the animation has played.
+    ///
+    /// Each new count plays it again.
     @State private var plays = 0
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: Theme.Space.tileContent) {
                 Image(isSelected ? mode.selectedIcon : mode.icon)
+                    // The two icons differ slightly, so switch between them at once instead of
+                    // fading.
                     .transaction { $0.animation = nil }
                     .modifier(IconGesture(mode: mode, trigger: plays))
                 Text(mode.rawValue)
@@ -39,7 +51,7 @@ struct ModeTile: View {
         .onChange(of: isPicked) { if isPicked, !reduceMotion { plays += 1 } }
     }
 
-    /// White that grows from the middle of the tile.
+    /// White that grows from the middle of the tile, or only fades in with Reduce Motion.
     @ViewBuilder private var fill: some View {
         if reduceMotion {
             Theme.Colors.accent
@@ -55,16 +67,21 @@ struct ModeTile: View {
     }
 }
 
-/// At size 1 the circle reaches past the corners.
+/// A circle that grows from the middle until it covers a tile.
 private struct GrowingCircle: Shape {
+    /// How far it has grown.
+    ///
+    /// At 1 it reaches past the corners.
     var size: CGFloat
 
+    // SwiftUI changes this step by step to animate the shape.
     nonisolated var animatableData: CGFloat {
         get { size }
         set { size = newValue }
     }
 
     nonisolated func path(in rect: CGRect) -> Path {
+        // The same as `circle(75%)` in CSS, where the design comes from.
         let radius = 0.75 * hypot(rect.width, rect.height) / 2.0.squareRoot() * size
         return Path(ellipseIn: CGRect(x: rect.midX - radius, y: rect.midY - radius, width: 2 * radius, height: 2 * radius))
     }
@@ -72,10 +89,14 @@ private struct GrowingCircle: Shape {
 
 /// The small movement each icon makes when its mode is picked.
 private struct IconGesture: ViewModifier {
+    /// The mode, which decides the movement.
     let mode: Mode
+    /// The movement plays whenever this changes.
     let trigger: Int
 
+    /// Where the icon is at one moment of the movement.
     private struct Pose {
+        /// The turn in degrees, the size each way (1 is normal) and how far down it has moved.
         var angle = 0.0, x = 1.0, y = 1.0, drop = 0.0
     }
 
@@ -86,7 +107,7 @@ private struct IconGesture: ViewModifier {
             KeyframeTrack(\.angle) {
                 switch mode {
                 case .cool:
-                    // Ends at 60°, where the snowflake looks the same, then hops back to 0
+                    // Ends at 60°, where the snowflake looks the same, then hops back to 0.
                     LinearKeyframe(68, duration: 0.35, timingCurve: Theme.Motion.standardCurve)
                     LinearKeyframe(60, duration: 0.15, timingCurve: Theme.Motion.standardCurve)
                     MoveKeyframe(0)
@@ -118,6 +139,9 @@ private struct IconGesture: ViewModifier {
         }
     }
 
+    /// The two sizes each icon passes through on its way back to normal, and the time for each
+    /// part.
+    ///
     /// Heat pulses, Dry squashes like a drop, and the others keep their size.
     private var scales: (x: (Double, Double), y: (Double, Double), times: (Double, Double, Double)) {
         switch mode {
@@ -129,6 +153,7 @@ private struct IconGesture: ViewModifier {
 }
 
 extension Mode {
+    /// The mode's icon.
     var icon: ImageResource {
         switch self {
         case .cool: .modeCool
@@ -138,6 +163,7 @@ extension Mode {
         }
     }
 
+    /// The mode's icon on a white tile.
     var selectedIcon: ImageResource {
         switch self {
         case .cool: .modeCoolSelected

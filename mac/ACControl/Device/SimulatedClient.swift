@@ -1,27 +1,54 @@
 #if DEBUG
 import Foundation
 
-/// An AC that exists only in memory, for tests and for looking at every state
-/// of the app. Start the app with AC_SIMULATE=full to use one.
+/// An AC that exists only in memory, for tests and for looking at every state of the app.
+///
+/// Start a Debug build with `AC_SIMULATE=full`, or another ``Preset``, to use one. In its login,
+/// the password `wrong` and the code `000000` are refused, and everything else works.
 final class SimulatedClient: DeviceClient {
+    /// The kinds of AC and the situations it can act out.
+    ///
+    /// - `full`: Every mode, fan speed and feature.
+    /// - `limited`: Three modes, three fan speeds and a smaller temperature range.
+    /// - `noFans`, `noFeatures`, `noRoom`: No fan speeds, no features, or no room temperature.
+    /// - `coolOnly`: An AC that reports nothing about itself, so it has only Cool.
+    /// - `filter`: Can say that its filter is due.
+    /// - `window`, `wall`: Another kind of AC, so another picture.
+    /// - `portable`: Like the real AC this app was made for: Cool, Dry and Fan, and no features.
+    /// - `offline`, `connecting`, `loggedOut`, `noAppliance`: The connection stays in this state.
     enum Preset: String, CaseIterable {
         case full, limited, noFans, noFeatures, coolOnly, noRoom, filter, window, wall, portable
         case offline, connecting, loggedOut, noAppliance
     }
 
     var onEvent: ((DeviceEvent) -> Void)?
+    /// Every command so far, for tests to look at.
     private(set) var commands: [Command] = []
+    /// How long each command takes.
     var answerTime = Duration.seconds(1)
-    /// The next commands fail with this message.
+    /// Why the next commands fail, or nil if they work.
     var refusal: String?
 
+    /// What this AC can do.
     private(set) var capabilities: Capabilities
+    /// What this AC is doing.
     private(set) var state: ACState
+    /// Whether the app can reach this AC.
     private var connection = Connection.connected
+
+    /// The newest command.
+    ///
+    /// The next one waits for it.
     private var last: Task<Void, any Error>?
+
+    /// Who is logged in.
     private var account: Account? = Account(email: "name@example.com", region: "US")
+    /// Takes the verification codes that the user types, while a login waits for one.
     private var codes: AsyncStream<String>.Continuation?
 
+    /// Creates a simulated AC.
+    ///
+    /// - Parameter preset: What it is like.
     init(_ preset: Preset) {
         capabilities = Capabilities(
             applianceID: "simulated", applianceType: "portable", modelName: "GE Profile Portable AC",
@@ -83,6 +110,10 @@ final class SimulatedClient: DeviceClient {
         try await work.value
     }
 
+    /// Does what a command asks, as the real helper would.
+    ///
+    /// - Parameter command: What to do.
+    /// - Throws: ``DeviceError`` for a wrong password, a wrong code or a cancelled login.
     private func run(_ command: Command) async throws {
         switch command {
         case .set(let changes):
@@ -120,12 +151,17 @@ final class SimulatedClient: DeviceClient {
         }
     }
 
-    /// Someone used the remote control, or the AC changed by itself.
+    /// Changes the AC from outside the app, like someone with the remote control.
+    ///
+    /// - Parameter change: Changes the AC's state.
     func report(_ change: (inout ACState) -> Void) {
         change(&state)
         onEvent?(.state(state))
     }
 
+    /// Changes the connection and tells the app.
+    ///
+    /// - Parameter new: The new state of the connection.
     func connect(_ new: Connection) {
         connection = new
         onEvent?(.connection(new))

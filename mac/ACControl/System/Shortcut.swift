@@ -3,16 +3,26 @@ import Carbon.HIToolbox
 
 /// A key with ⌃, ⌥ or ⌘.
 struct Shortcut: Codable, Equatable {
+    /// The key, by its place on the keyboard.
     var keyCode: UInt16
+    /// The modifier keys, as `NSEvent` counts them.
     var modifiers: UInt
-    var key: String  // as shown, such as "A" or "Space"
+    /// The key as shown, such as "A" or "Space".
+    var key: String
 
+    /// The modifier keys as a set.
     private var flags: NSEvent.ModifierFlags { .init(rawValue: modifiers) }
 
-    /// Nil for a key press that can't be a shortcut, such as a letter alone.
+    /// Makes a shortcut from a key press.
+    ///
+    /// Returns nil for one that can't be a shortcut, such as a letter alone.
+    ///
+    /// - Parameter event: The key press.
     init?(_ event: NSEvent) {
         let flags = event.modifierFlags.intersection([.control, .option, .shift, .command])
         guard !flags.isDisjoint(with: [.control, .option, .command]),
+            // A key such as Space has no letter to show, so it has a name here. Others show what
+            // they type.
             let key = Self.names[Int(event.keyCode)] ?? event.characters(byApplyingModifiers: [])?.uppercased(),
             !key.isEmpty
         else { return nil }
@@ -21,21 +31,27 @@ struct Shortcut: Codable, Equatable {
         self.key = key
     }
 
-    /// In the order macOS uses.
+    /// The modifier keys in the order macOS uses, with their names in other places.
     private static let symbols: [(flag: NSEvent.ModifierFlags, symbol: String, word: String, carbon: Int)] = [
         (.control, "⌃", "Control", controlKey), (.option, "⌥", "Option", optionKey),
         (.shift, "⇧", "Shift", shiftKey), (.command, "⌘", "Command", cmdKey),
     ]
 
+    /// The modifier keys of this shortcut.
     private var pressed: [(flag: NSEvent.ModifierFlags, symbol: String, word: String, carbon: Int)] {
         Self.symbols.filter { flags.contains($0.flag) }
     }
 
+    /// The shortcut as shown, such as "⌃⌥T".
     var text: String { pressed.map(\.symbol).joined() + key }
+    /// The shortcut as VoiceOver says it, such as "Control Option T".
     var spoken: String { (pressed.map(\.word) + [Self.words[key] ?? key]).joined(separator: " ") }
+    /// The modifier keys in the numbers that ``HotKey`` needs.
     var carbonModifiers: UInt32 { UInt32(pressed.reduce(0) { $0 | $1.carbon }) }
 
-    /// macOS itself uses this one, for example for Spotlight.
+    /// Whether macOS itself uses this shortcut, for example for Spotlight.
+    ///
+    /// This asks macOS for its whole list each time.
     var isUsedByMacOS: Bool {
         var list: Unmanaged<CFArray>?
         guard CopySymbolicHotKeys(&list) == noErr,
@@ -48,9 +64,11 @@ struct Shortcut: Codable, Equatable {
         }
     }
 
+    /// Names for VoiceOver, for keys that show a symbol.
     private static let words = ["←": "Left Arrow", "→": "Right Arrow", "↑": "Up Arrow", "↓": "Down Arrow",
                                 "↩": "Return", "⇥": "Tab", "⌫": "Delete", "⌦": "Forward Delete"]
 
+    /// Names for keys that type nothing one could show.
     private static let names: [Int: String] = [
         kVK_Space: "Space", kVK_Return: "↩", kVK_ANSI_KeypadEnter: "Enter", kVK_Tab: "⇥",
         kVK_Delete: "⌫", kVK_ForwardDelete: "⌦", kVK_Home: "Home", kVK_End: "End",

@@ -2,7 +2,9 @@ import SwiftUI
 
 /// A heading over a card of rows.
 struct SettingsSection<Rows: View>: View {
+    /// The heading.
     let title: String
+    /// The rows, with a ``RowDivider`` between them.
     @ViewBuilder let rows: Rows
 
     var body: some View {
@@ -22,11 +24,15 @@ struct SettingsSection<Rows: View>: View {
     }
 }
 
-/// Text on the left, one control on the right.
+/// A row with text on the left and one control on the right.
 struct SettingsRow<Leading: View, Control: View>: View {
+    /// What the row is about.
     let label: String
+    /// A short explanation under the label.
     let detail: String
+    /// What comes before the text, such as a picture.
     @ViewBuilder var leading: Leading
+    /// The control on the right.
     @ViewBuilder let control: Control
 
     var body: some View {
@@ -53,11 +59,18 @@ struct SettingsRow<Leading: View, Control: View>: View {
 }
 
 extension SettingsRow where Leading == EmptyView {
+    /// Creates a row that starts with its text.
+    ///
+    /// - Parameters:
+    ///   - label: What the row is about.
+    ///   - detail: A short explanation under the label.
+    ///   - control: The control on the right.
     init(label: String, detail: String, @ViewBuilder control: () -> Control) {
         self.init(label: label, detail: detail, leading: { EmptyView() }, control: control)
     }
 }
 
+/// The thin line between two rows.
 struct RowDivider: View {
     var body: some View { Theme.Colors.divider.frame(height: 1) }
 }

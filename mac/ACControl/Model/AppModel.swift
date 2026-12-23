@@ -1,44 +1,86 @@
 import Foundation
 import Observation
 
-/// What every screen reads from, and the only thing that sends commands.
+/// What every screen reads from, and the only thing that changes the AC.
 ///
-/// A change shows at once. It stays on top of the AC's own reports until the AC
-/// accepts it, and disappears if the AC refuses, which brings back the real value.
+/// A change shows at once. It stays on top of the AC's own reports until the AC accepts it, and
+/// disappears if the AC refuses, which brings back the real value. The property `state` puts the
+/// two together.
 @Observable
 final class AppModel {
+    /// What the popover says about the connection.
+    ///
+    /// - `connected`: All is well.
+    /// - `syncing`: A change is on its way to the AC.
+    /// - `failed`: The AC refused a change a moment ago.
+    /// - `connecting`, `offline`, `loggedOut`: The controls don't work now.
     enum Status: Equatable {
         case connected, syncing, failed, connecting, offline, loggedOut
     }
 
+    /// What became of a press on − or +.
+    ///
+    /// - `changed`: The temperature moved.
+    /// - `atLimit`: It is already at the AC's lowest or highest temperature.
+    /// - `ignored`: There is no temperature to change now.
     enum StepResult {
         case changed, atLimit, ignored
     }
 
+    /// The app's own choices.
     let settings: AppSettings
+    /// Logging in to SmartHQ.
     let login: LoginFlow
+    /// What the AC can do, or nil while that isn't known.
     private(set) var capabilities: Capabilities?
+    /// Whether the AC can be reached.
     private(set) var connection = Connection.connecting
+    /// Who is logged in, or nil.
     private(set) var account: Account?
+
+    /// The AC as Settings shows it.
+    ///
+    /// It stays known after logging out.
     private(set) var device: Device?
 
-    /// The mode the user just picked, to play its icon's animation. Changes from
-    /// elsewhere, such as the remote control, don't set it.
+    /// The mode the user just picked, to play its icon's animation.
+    ///
+    /// Changes from elsewhere, such as the remote control, don't set it.
     private(set) var pickedMode: Mode?
 
+    /// What the AC last said about itself.
     private var reported = ACState()
+    /// The changes the AC hasn't accepted yet, oldest first.
     private var sending: [(id: Int, changes: Changes)] = []
-    private var chosenTarget: Int?  // °F, shown but not sent yet
+    /// The set temperature in °F that shows already but isn't sent yet.
+    private var chosenTarget: Int?
+    /// Whether a change failed a moment ago.
     private var showsFailure = false
 
+    /// The way to the AC.
     @ObservationIgnored private let client: any DeviceClient
+    /// How long the temperature must stay the same before it is sent.
     @ObservationIgnored private let targetDelay: Duration
+    /// How long the popover says that a change failed.
     @ObservationIgnored private let failureTime: Duration
+    /// The number for the last change, to find it again in ``sending``.
     @ObservationIgnored private var nextID = 0
+    /// Whether the user is holding − or + down.
     @ObservationIgnored private var isHolding = false
+    /// The wait before the chosen temperature is sent.
     @ObservationIgnored private var targetTask: Task<Void, Never>?
+    /// The wait before the failure disappears.
     @ObservationIgnored private var failureTask: Task<Void, Never>?
 
+    /// Creates the model without connecting.
+    ///
+    /// See ``start()``.
+    ///
+    /// - Parameters:
+    ///   - client: The way to the AC.
+    ///   - settings: The app's own choices.
+    ///   - targetDelay: How long the temperature must stay the same before it is sent.
+    ///   - failureTime: How long the popover says that a change failed.
     init(
         client: any DeviceClient, settings: AppSettings,
         targetDelay: Duration = .milliseconds(300), failureTime: Duration = .seconds(3)
@@ -51,15 +93,20 @@ final class AppModel {
         client.onEvent = { [weak self] in self?.receive($0) }
     }
 
+    /// Connects to the AC.
     func start() { client.start() }
+    /// Disconnects from the AC, when the app quits.
     func stop() { client.stop() }
 
     // MARK: What the screens show
 
     /// The AC's settings, with the user's newest changes on top.
+    ///
+    /// Everything on screen comes from here, so a control moves without waiting for the AC.
     var state: ACState {
         var state = reported
         for change in sending { state.apply(change.changes) }
+        // Choosing a temperature also turns the AC on.
         if let chosenTarget { state.apply(Changes(on: true, target: chosenTarget)) }
         return state
     }
@@ -67,9 +114,12 @@ final class AppModel {
     /// Whether the controls do anything.
     var isReachable: Bool { connection == .connected && capabilities != nil }
 
+    /// Whether the AC is on.
+    ///
     /// Off is also how the app looks while it can't reach the AC.
     var isOn: Bool { isReachable && state.on == true }
 
+    /// What the popover says about the connection.
     var status: Status {
         switch connection {
         case .connecting: .connecting
@@ -81,18 +131,23 @@ final class AppModel {
         }
     }
 
-    /// The set temperature does nothing in Dry and Fan.
+    /// Whether the set temperature does nothing, as in Dry and Fan.
     var isTargetLocked: Bool { state.mode.map { !$0.usesTarget } ?? false }
 
+    /// The lowest and highest temperature to show, in the user's unit.
     var limits: ClosedRange<Int> { settings.unit.limits(capabilities?.setRange ?? 61...86) }
+    /// The set temperature in the user's unit, or nil if it isn't known.
     var shownTarget: Int? { state.target.map { settings.unit.shown(Double($0)) } }
 
+    /// The room's temperature in the user's unit, or nil if it isn't known.
     var shownRoomTemperature: Int? {
         guard isReachable, capabilities?.roomTemperature == true else { return nil }
         return state.roomTemperature.map(settings.unit.shown)
     }
 
     /// What the 3D model shows.
+    ///
+    /// The number on its display is the set temperature, or the room's in Dry and Fan.
     var pictureState: ACModelState {
         let state = state
         let number = isTargetLocked ? shownRoomTemperature : shownTarget
@@ -104,10 +159,12 @@ final class AppModel {
         )
     }
 
-    /// The number next to the menu bar icon.
+    /// The number next to the menu bar icon, or nil for just the icon.
     var menuBarTemperature: Int? { temperature(for: settings.menuBarDisplay) }
 
-    /// The menu bar item in words, for VoiceOver. It has a number even when the icon is alone.
+    /// The menu bar item in words, for VoiceOver.
+    ///
+    /// It includes a number even when the user chose to see only the icon.
     var spokenMenuBarStatus: String {
         guard isReachable else { return statusText }
         let display = settings.menuBarDisplay == .iconOnly ? .auto : settings.menuBarDisplay
@@ -115,6 +172,7 @@ final class AppModel {
         return temperature(for: display).map { "\($0) \(settings.unit.spokenName), \(power)" } ?? power
     }
 
+    /// The status in words, for the bottom of the popover.
     var statusText: String {
         switch status {
         case .connected: "Connected"
@@ -126,6 +184,12 @@ final class AppModel {
         }
     }
 
+    /// Picks the number to show next to the menu bar icon.
+    ///
+    /// On Auto, that is the set temperature while the AC heats or cools, and the room's otherwise.
+    ///
+    /// - Parameter display: The user's choice.
+    /// - Returns: The number in the user's unit, or nil for none.
     private func temperature(for display: MenuBarDisplay) -> Int? {
         guard isReachable else { return nil }
         // Without a room sensor the set temperature is the only number there is
@@ -144,23 +208,41 @@ final class AppModel {
         return settings.customNames[device.id] ?? device.modelName
     }
 
+    /// Whether someone is logged in and GE accepts the login.
     var isLoggedIn: Bool { account != nil && connection != .loggedOut }
 
     // MARK: What the controls do
 
+    /// Connects again.
+    ///
+    /// The result shows in ``connection``, so an error needs no other message.
     func reconnect() { Task { try? await client.send(.reconnect) } }
+
+    /// Forgets the SmartHQ account.
+    ///
+    /// The result shows in ``connection``.
     func logOut() { Task { try? await client.send(.logout) } }
 
+    /// Turns the AC on or off.
     func togglePower() { change(Changes(on: !isOn)) }
 
+    /// Changes the mode.
+    ///
+    /// - Parameter mode: The new mode.
     func pick(_ mode: Mode) {
         guard isReachable else { return }
         if state.mode != mode { pickedMode = mode }
         change(Changes(mode: mode))
     }
 
+    /// Changes the fan speed.
+    ///
+    /// - Parameter fan: The new speed.
     func pick(_ fan: FanSpeed) { change(Changes(fan: fan)) }
 
+    /// Turns a feature on or off.
+    ///
+    /// - Parameter feature: The feature to change.
     func toggle(_ feature: Feature) {
         switch feature {
         case .sleep: change(Changes(sleep: state.sleep != true))
@@ -168,9 +250,13 @@ final class AppModel {
         }
     }
 
-    /// One step warmer (+1) or cooler (-1) in the shown unit.
+    /// Makes the set temperature one step warmer or cooler.
     ///
-    /// Only the last value of a quick series is sent, shortly after it ends.
+    /// The number changes at once. Only the last one of a quick series is sent, shortly after the
+    /// series ends.
+    ///
+    /// - Parameter step: +1 for warmer or -1 for cooler, in the user's unit.
+    /// - Returns: Whether the temperature moved.
     func stepTarget(by step: Int) -> StepResult {
         guard isReachable, let capabilities, let shownTarget, !isTargetLocked else { return .ignored }
         let limits = limits
@@ -182,7 +268,9 @@ final class AppModel {
         return .changed
     }
 
-    /// While a button is held, nothing is sent.
+    /// Waits with sending while the user holds − or + down.
+    ///
+    /// - Parameter holding: True when the button goes down, false when it comes up.
     func holdTarget(_ holding: Bool) {
         isHolding = holding
         sendTargetSoon()
@@ -190,14 +278,23 @@ final class AppModel {
 
     // MARK: Sending
 
+    /// Sends a change from one of the controls.
+    ///
+    /// Using any control while the AC is off also turns it on.
+    ///
+    /// - Parameter changes: What to change.
     private func change(_ changes: Changes) {
         guard isReachable else { return }
+        // A temperature chosen just before goes first, to keep the user's order.
         sendTarget()  // keep the user's order
         var changes = changes
         if changes.on == nil, !isOn { changes.on = true }
         send(changes)
     }
 
+    /// Sends the chosen temperature after a short wait.
+    ///
+    /// Each new step starts the wait again.
     private func sendTargetSoon() {
         targetTask?.cancel()
         targetTask = nil
@@ -208,15 +305,22 @@ final class AppModel {
         }
     }
 
+    /// Sends the chosen temperature now, if there is one.
     private func sendTarget() {
         targetTask?.cancel()
         targetTask = nil
         guard let target = chosenTarget else { return }
         chosenTarget = nil
+        // The steps may have ended where they began. Then there is nothing to send.
         let isNew = state.target != target || !isOn
         if isNew { send(Changes(on: isOn ? nil : true, target: target)) }
     }
 
+    /// Sends a change and keeps it on screen until the AC answers.
+    ///
+    /// The helper sends the new state before its answer, so the old value doesn't flash in between.
+    ///
+    /// - Parameter changes: What to change.
     private func send(_ changes: Changes) {
         nextID += 1
         let id = nextID
@@ -231,6 +335,7 @@ final class AppModel {
         }
     }
 
+    /// Says for a moment that a change failed.
     private func showFailure() {
         showsFailure = true
         failureTask?.cancel()
@@ -240,16 +345,21 @@ final class AppModel {
         }
     }
 
+    /// Stores an update from the AC.
+    ///
+    /// - Parameter event: The update.
     private func receive(_ event: DeviceEvent) {
         switch event {
         case .capabilities(let new):
             capabilities = new
             device = Device(id: new.applianceID, modelName: new.modelName, modelNumber: new.modelNumber)
         case .state(let new):
+            // Another mode won, for example from the remote control.
             if new.mode != pickedMode, sending.isEmpty { pickedMode = nil }
             reported = new
         case .connection(let new):
             connection = new
+            // A temperature that wasn't sent must not surprise anyone later.
             if new != .connected { chosenTarget = nil }
             if new == .loggedOut {
                 capabilities = nil
@@ -262,6 +372,12 @@ final class AppModel {
 }
 
 extension ACState {
+    /// Whether a feature is on.
+    ///
+    /// One the AC hasn't mentioned counts as off.
+    ///
+    /// - Parameter feature: The feature to look at.
+    /// - Returns: True if it is on.
     func isOn(_ feature: Feature) -> Bool {
         switch feature {
         case .sleep: sleep == true
@@ -269,6 +385,9 @@ extension ACState {
         }
     }
 
+    /// Puts changes on top of this state.
+    ///
+    /// - Parameter changes: The new values. Nil ones change nothing.
     mutating func apply(_ changes: Changes) {
         on = changes.on ?? on
         mode = changes.mode ?? mode

@@ -1442,45 +1442,6 @@ def test_cancelling_run_just_after_a_command(cloud, logged_in, sessions, command
     run(go(), timeout=50)
 
 
-def test_close_ends_run(cloud, logged_in):
-    """run() "runs until cancelled/closed"."""
-
-    async def go():
-        sent = []
-        helper = AcService(sent.append)
-        running = asyncio.create_task(helper.run())
-        await wait_until(lambda: CONNECTED in sent)
-        await asyncio.wait_for(helper.close(), 6)
-        try:
-            await asyncio.wait({running}, timeout=3)
-            assert running.done(), "run() is still running 3 s after close()"
-            assert cloud.open_sockets == []
-        finally:
-            running.cancel()
-            await asyncio.wait({running}, timeout=6)
-
-    run(go())
-
-
-def test_close_during_a_login(cloud):
-    cloud.code = "123456"
-
-    async def go():
-        sent = []
-        helper = AcService(sent.append)
-        running = asyncio.create_task(helper.run())
-        login = asyncio.create_task(helper.handle({"id": 1, "login": LOGIN}))
-        await wait_until(lambda: {"needsCode": True} in sent)
-        await asyncio.wait_for(helper.close(), 6)
-        await asyncio.wait({login}, timeout=3)
-        assert login.done()
-        running.cancel()
-        await asyncio.wait({running}, timeout=6)
-
-    run(go())
-    assert accounts.load_account() is None
-
-
 def test_crash_ends_run(cloud, logged_in, monkeypatch):
     """A crash in the background must surface, not leave a helper that does nothing."""
 

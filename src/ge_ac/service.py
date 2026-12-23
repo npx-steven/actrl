@@ -2,9 +2,12 @@
 
 The app starts this program and talks to it in JSON, one message per line:
 commands arrive on stdin; replies and live updates go out on stdout. It keeps one
-connection to the AC open and closes when the app does.
+connection to the AC open and closes when the app does. The other side of this
+conversation is in ``mac/ACControl/Device/HelperClient.swift``, and the messages
+are defined in ``Messages.swift`` next to it.
 
-Commands, each answered once with {"id": …, "ok": true} or an "error":
+Commands, each answered once with {"id": …, "ok": true} or with
+{"id": …, "ok": false, "error": "the reason"}:
     {"id": 1, "set": {"on": true, "mode": "Cool", "target": 72}}
     {"id": 2, "login": {"email": "…", "password": "…", "region": "US"}}
     {"id": 3, "loginCode": "123456"}
@@ -12,8 +15,20 @@ Commands, each answered once with {"id": …, "ok": true} or an "error":
     {"id": 5, "logout": true}
     {"id": 6, "reconnect": true}
 
-Updates, sent when something changes: "capabilities", "state", "connection",
-"account" and "needsCode".
+Updates, sent when something changes:
+    {"capabilities": {…}}  What the AC can do. See Capabilities.to_message().
+    {"state": {…}}  What the AC is set to. See capabilities.read_state().
+    {"connection": "connected"}  Or "connecting", "offline" or "loggedOut".
+        "offline" can come with "reason": "noAppliance".
+    {"account": {"email": "…", "region": "US"}}  Or null when logged out.
+    {"needsCode": true}  GE sent the user a verification code. Sent again after
+        a wrong code.
+
+How it works: AcService.run() has two loops that run side by side.
+_stay_connected() opens a connection, waits until it ends, and starts again.
+_keep_publishing() sends the app whatever has changed. Commands run next to these
+loops, each as its own asyncio task. Everything shares one thread, so code between
+two ``await``s is never interrupted, and several comments below rely on that.
 """
 
 import asyncio
@@ -28,63 +43,91 @@ from typing import Any
 from gehomesdk import GeAuthFailedError
 
 from ge_ac.accounts import Account, forget, load_account, save_account
-from ge_ac.controller import AcController, LoginRequiredError, NoApplianceError
+from ge_ac.controller import AcController, LoginRequiredError, NoApplianceError, log_in
 
-OFFLINE_SECONDS = 30  # how long a lost connection counts as "connecting"
-RETRY_SECONDS = (5, 10, 20, 30)  # the last one repeats
-LIST_SECONDS = 60  # how often to ask GE whether it can reach the AC
-MAX_LINE_BYTES = 64 * 1024
+OFFLINE_SECONDS = 30  # How long a lost connection counts as "connecting".
+RETRY_SECONDS = (5, 10, 20, 30)  # Waits between attempts. The last one repeats.
+MAX_LINE_BYTES = 64 * 1024  # The longest command we accept.
 
 
 class CommandError(Exception):
-    """A command we can't carry out, with the reason to show."""
+    """A command that can't be carried out. Its message is shown to the user."""
 
 
 class AcService:
+    """The helper's memory and behavior, separate from stdin and stdout.
+
+    Attributes:
+        send: Sends one message to the app.
+        account: Who is logged in, without the password, or None.
+        ac: The connection in use. None between connections, and as soon as the
+            user leaves its account, even if it is still closing.
+        rejected: Whether GE no longer accepts the saved login. We stop trying
+            until the user logs in again.
+        no_appliance: Whether the account turned out to have no AC.
+        appliance_id: The AC we found first. Reconnecting looks for the same one,
+            so an account with two doesn't switch between them.
+        lost_at: When the connection was lost, or None while connected to GE.
+    """
+
     def __init__(self, send: Callable[[dict[str, Any]], None]):
+        """Set up the service without starting it: see run().
+
+        Args:
+            send: Sends one message to the app.
+        """
         self.send = send
         self.account: Account | None = None
-        self.ac: AcController | None = None  # only while it's for the current account
+        self.ac: AcController | None = None
 
-        self.rejected = False  # GE no longer accepts the saved login
+        self.rejected = False
         self.no_appliance = False
-        self.appliance_id: str | None = None  # the AC we found first
-        self.lost_at: float | None = time.monotonic()  # None while connected to GE
+        self.appliance_id: str | None = None
+        self.lost_at: float | None = time.monotonic()
 
-        self._sent: dict[str, Any] = {}  # the last update of each kind
-        self._changed = asyncio.Event()  # there may be something new to send
-        self._closed = asyncio.Event()
-        self._retry = asyncio.Event()
-        self._setting = asyncio.Lock()
+        self._sent: dict[str, Any] = {}  # The last update of each kind.
+        self._changed = asyncio.Event()  # There may be something new to send.
+        self._retry = asyncio.Event()  # Stop waiting and connect again now.
+        self._setting = asyncio.Lock()  # Held while the AC's settings change.
+
+        # A login that needs a code takes two commands. "login" starts the _login
+        # task, which waits for _code. "loginCode" fills in _code, then waits for
+        # _code_result to hear whether GE accepted it.
         self._login: asyncio.Task[None] | None = None
-        self._code: asyncio.Future[str] | None = None  # waiting for the user's code
-        self._code_result: asyncio.Future[None] | None = None  # GE's answer to it
+        self._code: asyncio.Future[str] | None = None
+        self._code_result: asyncio.Future[None] | None = None
 
     async def run(self) -> None:
-        """Stay connected and send updates until cancelled or closed."""
+        """Stay connected and send updates until cancelled.
+
+        Raises:
+            Exception: Whatever crashed one of the loops, which never end normally.
+        """
         self.account = load_account()
         tasks = [
-            asyncio.create_task(work)
-            for work in (self._stay_connected(), self._keep_publishing(), self._closed.wait())
+            asyncio.create_task(work) for work in (self._stay_connected(), self._keep_publishing())
         ]
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
-                task.result()  # raises if it crashed
+                task.result()  # Raises the error if it crashed.
         finally:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await self._end_login()
 
-    async def close(self) -> None:
-        self._closed.set()
-        await self._end_login()
-
     # Commands
 
     async def handle(self, command: Any) -> None:
-        """Carry out one command and send its reply."""
+        """Carry out one command and send its reply.
+
+        A command that fails gets a reply with the reason instead of raising an
+        error, so one bad command can't stop the helper.
+
+        Args:
+            command: The decoded JSON, which may be anything at all.
+        """
         reply = {"id": command.get("id") if isinstance(command, dict) else None}
         try:
             await self._run_command(command)
@@ -94,6 +137,12 @@ class AcService:
             self.send(reply | {"ok": True})
 
     async def _run_command(self, command: Any) -> None:
+        """Find the method for a command, run it, and wait until it's done.
+
+        Raises:
+            CommandError: This isn't a command we know.
+            Exception: Whatever made the command fail.
+        """
         actions = {
             "set": self._set,
             "login": self._log_in,
@@ -109,64 +158,92 @@ class AcService:
             raise CommandError(f"A command needs exactly one of: {', '.join(actions)}")
         name = names.pop()
         waiting = actions[name](command[name])
-        if waiting is not None:  # the others are done at once
+        if waiting is not None:  # Only the async methods return something to wait for.
             await waiting
 
     async def _set(self, changes: Any) -> None:
+        """Handle "set": change the AC's settings. See AcController.apply()."""
         if not isinstance(changes, dict):
             raise CommandError("set needs an object, like {\"on\": true}")
         ac = self.ac
-        async with self._setting:  # one at a time, in the order they arrived
-            # While this one waited, someone may have logged in to another account
+        async with self._setting:  # One at a time, in the order they arrived.
+            # While this one waited, someone may have logged in to another account.
             if ac is None or ac is not self.ac:
                 raise ConnectionError("Not connected to SmartHQ")
             try:
                 await ac.apply(changes)
             finally:
-                self.publish()  # the AC's real settings, before the reply
+                # Send the AC's real settings before the reply. The app shows a change
+                # until the reply comes, then goes by what was reported.
+                self.publish()
 
     def _reconnect(self, _: Any = None) -> None:
+        """Handle "reconnect": drop any connection and start a new one now."""
         self.lost_at = time.monotonic()
         self.no_appliance = False
         self._retry.set()
 
     async def _log_in(self, details: Any) -> None:
+        """Handle "login": log in, and return once that has fully succeeded.
+
+        That includes the verification code, so this can take minutes. The login
+        already in use stays connected until the new one succeeds.
+
+        Raises:
+            CommandError: The details are incomplete, or the login was cancelled.
+            Exception: Whatever made the login fail.
+        """
         account = read_account(details)
         self._cancel_login()
-        # Nothing can run between these two lines, so the newest login always wins
+        # There is no await between these two lines, so the newest login always wins.
         login = self._login = asyncio.create_task(self._finish_login(account))
         try:
+            # Without shield(), cancelling this command would cancel the login too.
+            # That is up to _cancel_login().
             await asyncio.shield(login)
         except asyncio.CancelledError:
+            # Either this command was cancelled, or only the login it waits for.
             if asyncio.current_task().cancelling():
-                raise  # the helper is closing
+                raise  # The helper is closing.
             raise CommandError("Login cancelled") from None
 
     async def _finish_login(self, account: Account) -> None:
+        """Log in, then switch to the new account. Runs as the _login task.
+
+        If the login fails, nothing changes.
+        """
         try:
-            await AcController(
-                account, prompt_code=self._ask_code, on_bad_code=self._refuse_code
-            ).login()
+            await log_in(account, self._ask_code, on_bad_code=self._answer_code)
         except Exception as e:
             self._answer_code(e)
             raise
         self._answer_code(None)
 
+        # The login worked. From here on there is no await, so no other command can
+        # see a mix of the old account and the new one.
         self._drop_connection()
         if self.account is not None and self.account.email != account.email:
             forget(self.account)
-        self.account = Account(account.email, account.region)  # drops the password
+        self.account = Account(account.email, account.region)  # Drops the password.
         save_account(self.account)
         self.rejected = False
         self._reconnect()
         self.publish()
 
     async def _ask_code(self) -> str:
+        """Ask the app for the verification code and wait for "loginCode"."""
         self._code = asyncio.get_running_loop().create_future()
         self.send({"needsCode": True})
         return await self._code
 
     async def _submit_code(self, code: Any) -> None:
+        """Handle "loginCode": pass on the code and wait for GE's answer.
+
+        Raises:
+            CommandError: The code is empty, no login is waiting for one, or the
+                login was cancelled.
+            Exception: GE refused the code, or the login failed after it.
+        """
         if not isinstance(code, str) or not code.strip():
             raise CommandError("Enter the verification code")
         if self._code is None or self._code.done():
@@ -175,11 +252,14 @@ class AcService:
         self._code.set_result(code.strip())
         await self._code_result
 
-    def _refuse_code(self, error: GeAuthFailedError) -> None:
-        self._answer_code(error)
-
     def _answer_code(self, error: Exception | None) -> None:
-        """Pass GE's answer to whoever sent the last code."""
+        """Pass GE's answer to the "loginCode" command that is waiting for it.
+
+        Does nothing if no command is waiting.
+
+        Args:
+            error: Why the code didn't work, or None if it did.
+        """
         if self._code_result is None or self._code_result.done():
             return
         if error is None:
@@ -188,19 +268,21 @@ class AcService:
             self._code_result.set_exception(error)
 
     def _cancel_login(self, _: Any = None) -> None:
+        """Handle "cancelLogin": stop a login, if there is one."""
         if self._login is not None:
             self._login.cancel()
         self._answer_code(CommandError("Login cancelled"))
         self._login = self._code = self._code_result = None
 
     async def _end_login(self) -> None:
-        """Cancel a login and wait until it has cleaned up."""
+        """Cancel a login and wait until it has cleaned up. For closing the helper."""
         login = self._login
         self._cancel_login()
         if login is not None:
             await asyncio.gather(login, return_exceptions=True)
 
     def _log_out(self, _: Any = None) -> None:
+        """Handle "logout": forget the account and disconnect."""
         self._cancel_login()
         self._drop_connection()
         if self.account is not None:
@@ -222,24 +304,34 @@ class AcService:
         self.appliance_id = None
         self.no_appliance = False
         for kind in ("capabilities", "state"):
-            self._sent.pop(kind, None)  # send them again after the next login
+            self._sent.pop(kind, None)  # Send them again after the next login.
 
     # Connection
 
     async def _stay_connected(self) -> None:
-        failures = 0
+        """Connect, wait until the connection ends, and start again, forever.
+
+        The SDK reconnects by itself after a short interruption. This loop is for
+        everything else: the first connection, a failure the SDK gives up on, and
+        a login, logout or "reconnect", which all set _retry.
+
+        A logout or new login can happen at every ``await`` here. self.ac then no
+        longer is the ``ac`` this round started with, which means that what we
+        learn from it no longer matters. That is what the ``ac is self.ac`` checks
+        are for.
+        """
+        failures = 0  # In a row, to wait longer after each one.
         while True:
             self._retry.clear()
             if self.account is None or self.rejected:
+                # Nothing to connect with. Wait until the user logs in.
                 await self._retry.wait()
                 failures = 0
                 continue
 
             ac = self.ac = AcController(
                 self.account,
-                max_retries=None,
                 appliance_id=self.appliance_id,
-                list_seconds=LIST_SECONDS,
                 changed=self._changed,
             )
             was_connected = False
@@ -247,7 +339,7 @@ class AcService:
                 if await self._connect(ac):
                     was_connected = True
                     failures = 0
-                    if ac is self.ac:  # not dropped in the meantime
+                    if ac is self.ac:
                         self.no_appliance = False
                         self.appliance_id = ac.appliance.mac_addr
                     await self._watch(ac)
@@ -268,21 +360,28 @@ class AcService:
                     self.ac = None
 
             if self.rejected:
-                continue
+                continue  # Trying again won't help.
             delay = RETRY_SECONDS[min(failures, len(RETRY_SECONDS) - 1)]
             failures += 1
-            with suppress(TimeoutError):
+            with suppress(TimeoutError):  # Wait, unless _retry is set first.
                 await asyncio.wait_for(self._retry.wait(), delay)
 
     async def _connect(self, ac: AcController) -> bool:
-        """Connect, unless a logout or reconnect comes first."""
+        """Connect, unless a login, logout or "reconnect" comes first.
+
+        Returns:
+            True once connected, or False if something else came first.
+
+        Raises:
+            Exception: Whatever AcController.connect() raises.
+        """
         connecting = asyncio.create_task(ac.connect())
         interrupted = asyncio.create_task(self._retry.wait())
         try:
             await asyncio.wait({connecting, interrupted}, return_when=asyncio.FIRST_COMPLETED)
             if not connecting.done():
                 return False
-            await connecting
+            await connecting  # Raises the error if it failed.
             return True
         finally:
             for task in (connecting, interrupted):
@@ -290,7 +389,11 @@ class AcService:
             await asyncio.gather(connecting, interrupted, return_exceptions=True)
 
     async def _watch(self, ac: AcController) -> None:
-        """Wait until the connection stops for good, or the user wants a new one."""
+        """Wait until the connection stops for good, or the user wants a new one.
+
+        Raises:
+            Exception: Why the connection stopped. See AcController.check_alive().
+        """
         while not self._retry.is_set():
             ac.check_alive()
             with suppress(TimeoutError):
@@ -299,6 +402,11 @@ class AcService:
     # Updates
 
     async def _keep_publishing(self) -> None:
+        """Publish whenever something may have changed, and at least every second.
+
+        The regular check is for changes that come from time passing, such as
+        "connecting" turning into "offline".
+        """
         while True:
             self.publish()
             with suppress(TimeoutError):
@@ -306,7 +414,11 @@ class AcService:
             self._changed.clear()
 
     def publish(self) -> None:
-        """Send whatever changed since the last time."""
+        """Send the app whatever changed since the last time.
+
+        The AC's details go out before "connected", so the app never shows that it
+        is connected without knowing to what.
+        """
         connection = self._connection()
         if connection == {"connection": "connected"}:
             self._update({"capabilities": self.ac.get_capabilities().to_message()})
@@ -316,17 +428,23 @@ class AcService:
         self._update(connection)
 
     def _update(self, message: dict[str, Any]) -> None:
-        kind = next(iter(message))
+        """Send an update, unless the app already has exactly this one."""
+        kind = next(iter(message))  # The first key says what kind of update it is.
         if self._sent.get(kind) != message:
             self._sent[kind] = message
             self.send(message)
 
     def _connection(self) -> dict[str, str]:
+        """Return the current "connection" update.
+
+        A lost connection counts as "connecting" for the first OFFLINE_SECONDS, so
+        that a short interruption doesn't look like a problem.
+        """
         if self.account is None or self.rejected:
             return {"connection": "loggedOut"}
         if self.ac is not None and self.ac.is_connected:
             self.lost_at = None
-            # GE answers, but it may not be able to reach the AC
+            # GE answers, but it may not be able to reach the AC.
             return {"connection": "connected" if self.ac.is_online else "offline"}
         if self.no_appliance:
             return {"connection": "offline", "reason": "noAppliance"}
@@ -337,6 +455,11 @@ class AcService:
 
 
 def read_account(details: Any) -> Account:
+    """Check the details of a "login" command and return them as an Account.
+
+    Raises:
+        CommandError: Something is missing or isn't valid.
+    """
     if not isinstance(details, dict):
         raise CommandError("login needs an email, password and region")
     email, password = details.get("email"), details.get("password")
@@ -351,39 +474,53 @@ def read_account(details: Any) -> Account:
 
 
 def describe(error: Exception) -> str:
-    # GE sometimes answers with a whole web page
+    """Return a short text for an error, to show or log."""
+    # GE sometimes answers with a whole web page, so cut it off.
     return (str(error) or type(error).__name__)[:200]
 
 
 async def serve(send: Callable[[dict[str, Any]], None]) -> None:
-    """Run commands from stdin until the app closes it."""
+    """Run commands from stdin until the app closes it.
+
+    The app closing stdin is the only signal to stop. macOS also closes it if the
+    app crashes, so the helper can't be left running.
+
+    Args:
+        send: Sends one message to the app.
+
+    Raises:
+        Exception: Whatever crashed the service.
+    """
     reader = asyncio.StreamReader(limit=MAX_LINE_BYTES)
     await asyncio.get_running_loop().connect_read_pipe(
         lambda: asyncio.StreamReaderProtocol(reader), sys.stdin
     )
     service = AcService(send)
     running = asyncio.create_task(service.run())
-    # If it ever crashes, stop as well: the app restarts a helper that has ended
+    # If it ever crashes, act as if stdin closed. That ends this program, and the app
+    # starts a new one.
     running.add_done_callback(lambda _: reader.feed_eof())
-    commands: set[asyncio.Task[None]] = set()  # asyncio drops tasks nobody holds
+    commands: set[asyncio.Task[None]] = set()  # asyncio drops tasks nobody holds.
     try:
         while True:
             try:
                 line = await reader.readline()
-            except ValueError:
+            except ValueError:  # Longer than MAX_LINE_BYTES.
                 send({"id": None, "ok": False, "error": "That command is too long"})
                 continue
-            if not line:
+            if not line:  # Closed. An empty line would still have its line break.
                 if running.done():
-                    running.result()  # raises whatever stopped it
+                    running.result()  # Raises whatever stopped it.
                 return
             if not line.strip():
                 continue
             try:
                 command = json.loads(line)
-            except (ValueError, RecursionError):  # don't repeat the line: it could hold a password
+            except (ValueError, RecursionError):
+                # Don't repeat the line in the error: it could hold a password.
                 send({"id": None, "ok": False, "error": "That isn't valid JSON"})
                 continue
+            # Don't wait for it: a login needs the next command, the code, to finish.
             task = asyncio.create_task(service.handle(command))
             commands.add(task)
             task.add_done_callback(commands.discard)
@@ -394,16 +531,15 @@ async def serve(send: Callable[[dict[str, Any]], None]) -> None:
 
 
 def main() -> None:
-    # Only messages may reach the app, so anything else printed goes to stderr
+    """Run the helper. This is the ``ac-helper`` program."""
+    # Only messages may reach the app. Keep the real stdout for them, and send
+    # anything else that gets printed, here or in a library, to stderr.
     messages = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8")
     sys.stdout = sys.stderr
 
     def send(message: dict[str, Any]) -> None:
-        with suppress(BrokenPipeError):  # the app is gone; stdin closes next
+        """Write one message to the app, as one line."""
+        with suppress(BrokenPipeError):  # The app is gone, and stdin closes next.
             print(json.dumps(message, ensure_ascii=False), file=messages, flush=True)
 
     asyncio.run(serve(send))
-
-
-if __name__ == "__main__":
-    main()

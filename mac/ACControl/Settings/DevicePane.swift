@@ -1,10 +1,15 @@
 import SwiftUI
 
+/// The Device part of Settings: the AC and the SmartHQ account.
 struct DevicePane: View {
+    /// What to show and change.
     let model: AppModel
 
+    /// Whether the window for the new name is open.
     @State private var isRenaming = false
+    /// Whether the app is asking if the user really wants to log out.
     @State private var isLoggingOut = false
+    /// What the user typed as the new name.
     @State private var newName = ""
 
     var body: some View {
@@ -37,15 +42,18 @@ struct DevicePane: View {
         } message: {
             Text("This name shows in AC Control and its notifications. Leave it empty to use the model name.")
         }
+        // Keep names to 40 characters, unless the model's own name is longer.
         .onChange(of: newName) {
             let limit = max(40, model.device?.modelName.count ?? 0)
             if newName.count > limit { newName = String(newName.prefix(limit)) }
         }
+        // The login decides whether its sheet is open. Closing the sheet cancels the login.
         .sheet(isPresented: Binding { model.login.step != nil } set: { if !$0 { model.login.cancel() } }) {
             LoginSheet(login: model.login)
         }
     }
 
+    /// The AC with its name, its connection and what can be done with it.
     private var card: some View {
         HStack(spacing: 14) {
             Image(.deviceAcIllustration).accessibilityHidden(true)
@@ -86,6 +94,7 @@ struct DevicePane: View {
         .surface(Theme.Colors.raised, border: Theme.Colors.borderSubtle, radius: Theme.Radius.settingsCard)
     }
 
+    /// The color of the dot beside the connection.
     private var dot: Color {
         switch model.connection {
         case .connected: Theme.Colors.connected
@@ -94,6 +103,7 @@ struct DevicePane: View {
         }
     }
 
+    /// The first letter of the account's email address, or a person if nobody is logged in.
     private var avatar: some View {
         Group {
             if model.isLoggedIn, let letter = model.account?.email.first {

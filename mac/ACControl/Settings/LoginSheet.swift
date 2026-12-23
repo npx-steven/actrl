@@ -1,11 +1,15 @@
 import SwiftUI
 
-/// Asks for the SmartHQ login, then for the code GE sends. Standard Mac controls,
-/// so password managers can fill them in.
+/// Asks for the SmartHQ login, then for the code GE sends.
+///
+/// It uses standard Mac controls, so password managers can fill them in.
 struct LoginSheet: View {
+    /// What the user types and how the login is going.
     @Bindable var login: LoginFlow
 
+    /// The text fields that can have the keyboard.
     private enum Field { case email, password, code }
+    /// The text field that has the keyboard.
     @FocusState private var focus: Field?
 
     var body: some View {
@@ -34,6 +38,7 @@ struct LoginSheet: View {
         }
     }
 
+    /// The first step: email address, password and region.
     @ViewBuilder private var details: some View {
         heading("Log in to SmartHQ", "Use the email and password from the SmartHQ app. AC Control doesn’t save your password.")
         Form {
@@ -47,6 +52,7 @@ struct LoginSheet: View {
         .disabled(login.isWorking)
     }
 
+    /// The second step: the verification code.
     @ViewBuilder private var code: some View {
         heading("Enter the code", "GE sent a verification code to you. It can take a minute to arrive.")
         Form {
@@ -55,6 +61,12 @@ struct LoginSheet: View {
         .disabled(login.isWorking)
     }
 
+    /// Makes the text at the top of a step.
+    ///
+    /// - Parameters:
+    ///   - title: What to do.
+    ///   - text: What the user should know about it.
+    /// - Returns: The title with the text under it.
     private func heading(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.headline)
