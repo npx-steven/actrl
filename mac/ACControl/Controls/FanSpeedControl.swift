@@ -1,9 +1,16 @@
 import SwiftUI
 
-/// One segment per fan speed, with a white pill that glides under the selected one.
+/// The choice of fan speed, with a white pill that glides under the selected one.
 struct FanSpeedControl: View {
+    /// The speeds to show, from left to right.
     let speeds: [FanSpeed]
+
+    /// The speed the AC uses, or nil if it isn't known.
+    ///
+    /// Then there is no pill.
     let selected: FanSpeed?
+
+    /// Called with the speed the user picks.
     let action: (FanSpeed) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,6 +37,9 @@ struct FanSpeedControl: View {
         .surface(Theme.Colors.raised, border: Theme.Colors.borderSubtle, radius: Theme.Radius.large)
     }
 
+    /// The white shape behind the selected speed.
+    ///
+    /// All segments are equally wide, so its place follows from the number of the segment.
     @ViewBuilder private var pill: some View {
         if let index = selected.flatMap(speeds.firstIndex) {
             GeometryReader { track in

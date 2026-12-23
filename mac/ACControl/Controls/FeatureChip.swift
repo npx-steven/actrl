@@ -1,8 +1,14 @@
 import SwiftUI
 
+/// A button that turns a feature, such as Sleep, on or off.
+///
+/// It is white while on.
 struct FeatureChip: View {
+    /// The feature it stands for.
     let feature: Feature
+    /// Whether the feature is on.
     let isOn: Bool
+    /// What a click does.
     let action: () -> Void
 
     var body: some View {
@@ -31,8 +37,11 @@ struct FeatureChip: View {
 }
 
 extension Feature {
+    /// The feature's name in the app.
     var name: String { self == .sleep ? "Sleep" : "Swing" }
+    /// The feature's icon.
     var icon: ImageResource { self == .sleep ? .featureSleep : .featureSwing }
+    /// What the feature does, for the help tag.
     var hint: String {
         self == .sleep ? "Raises the temperature slowly overnight" : "Sweeps the louver up and down"
     }

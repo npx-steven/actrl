@@ -1,7 +1,16 @@
 import AppKit
 
-/// The app has no visible menus, but macOS looks here for ⌘C, ⌘V, ⌘W and the like.
+/// The app's menu, which is never visible.
+///
+/// macOS still looks here for keyboard shortcuts such as ⌘C, ⌘V and ⌘W. Without it they wouldn't
+/// work in the app's windows.
 enum MainMenu {
+    /// Makes the menu.
+    ///
+    /// - Parameters:
+    ///   - settings: The method that opens Settings.
+    ///   - target: The object that has this method.
+    /// - Returns: A menu to use as `NSApp.mainMenu`.
     static func make(settings: Selector, target: AnyObject) -> NSMenu {
         let app = NSMenu()
         app.addItem(withTitle: "About AC Control", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")

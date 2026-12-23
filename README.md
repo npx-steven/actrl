@@ -26,13 +26,16 @@ To uninstall, choose **Log Out…** in Settings › Device, quit AC Control and 
 
 ## The code
 
-- `mac/` is the app you see, written in Swift.
+- `mac/` is the app you see, written in Swift. Start with `ACControl/App/AppDelegate.swift`:
+  it says what each folder holds and how a change reaches the AC.
 - `src/ge_ac/` is the Python helper inside it, which talks to GE. Start with
   `service.py`: it lists the messages that the app and the helper exchange.
 - `tests/` tests the helper with a simulated AC. Run it with `uv run pytest`,
   which needs [uv](https://docs.astral.sh/uv/).
 
-Docstrings follow [Google's style](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings).
+Python docstrings follow [Google's style](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings).
+Swift comments follow [Swift's guidelines](https://www.swift.org/documentation/api-design-guidelines/#fundamentals),
+and Xcode shows them when you Option-click a name.
 
 ## Building the app
 

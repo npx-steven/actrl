@@ -3,23 +3,60 @@ import OSLog
 
 /// Runs the Python helper and talks to it in JSON, one message per line.
 ///
-/// The helper ends by itself when its input closes, so it can't outlive the app,
-/// even after a crash.
+/// Commands go to the helper's standard input. Its standard output brings back the answers and the
+/// updates. `src/ge_ac/service.py` is the other side of this conversation and lists all messages.
+///
+/// The helper ends by itself when its input closes, so it can't outlive the app, even after a
+/// crash. If the helper ends first, this class starts it again.
 final class HelperClient: DeviceClient {
     var onEvent: ((DeviceEvent) -> Void)?
 
+    /// The helper to run.
     private let program: URL
+
+    /// How long to wait before each new start.
+    ///
+    /// The last one repeats.
     private let retryDelays: [Duration]
+
+    /// The running helper, or nil while there is none.
     private var process: Process?
+    /// The helper's standard input, where commands are written.
     private var input: FileHandle?
+    /// What has arrived of a line that isn't complete yet.
     private var unread = Data()
+    /// When the helper last started, to tell a crash at the start from one much later.
     private var startedAt = ContinuousClock.now
+
+    /// How often in a row the helper ended soon after its start.
+    ///
+    /// It picks the next delay.
     private var failures = 0
+
+    /// The wait before the next start.
     private var restart: Task<Void, Never>?
+
+    /// The number for the next command.
+    ///
+    /// The answer has the same number.
     private var nextID = 1
+
+    /// The commands without an answer, by their number.
     private var waiting: [Int: CheckedContinuation<Void, any Error>] = [:]
+
+    /// Problems for the developer to read in the Console app.
+    ///
+    /// Commands are never logged, because one of them holds the password.
     private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "AC Control", category: "helper")
 
+    /// Prepares the client without starting the helper.
+    ///
+    /// See ``start()``.
+    ///
+    /// - Parameters:
+    ///   - program: The helper to run.
+    ///   - retryDelays: How long to wait before each new start after the helper ends. The last
+    ///     one repeats.
     init(
         program: URL,
         retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(5), .seconds(15), .seconds(30)]
@@ -29,12 +66,17 @@ final class HelperClient: DeviceClient {
         signal(SIGPIPE, SIG_IGN)  // writing to a helper that just ended throws instead
     }
 
-    /// The helper inside the app, or the project's own copy while developing.
+    /// Where the helper is.
+    ///
+    /// The finished app has it inside. A Debug build uses the copy in the project's `.venv`, so
+    /// changes to the Python code work without packaging. The environment variable `AC_HELPER` can
+    /// point a Debug build to another one.
     static var defaultProgram: URL {
         #if DEBUG
         if let path = ProcessInfo.processInfo.environment["AC_HELPER"] {
             return URL(filePath: path)
         }
+        // This file is four levels down: mac/ACControl/Device/HelperClient.swift.
         let repository = URL(filePath: #filePath).appending(path: "../../../..").standardized
         return repository.appending(path: ".venv/bin/ac-helper")
         #else
@@ -42,6 +84,11 @@ final class HelperClient: DeviceClient {
         #endif
     }
 
+    /// Starts the helper.
+    ///
+    /// Does nothing if it is running.
+    ///
+    /// If the helper can't start, the app shows "Offline" and this tries again later.
     func start() {
         guard process == nil else { return }
         restart?.cancel()
@@ -59,6 +106,7 @@ final class HelperClient: DeviceClient {
             let data = handle.availableData
             if data.isEmpty { handle.readabilityHandler = nil }
             DispatchQueue.main.async {
+                // Ignore the last words of a helper that has been replaced.
                 guard let self, self.process === process else { return }
                 if data.isEmpty { self.helperEnded() } else { self.receive(data) }
             }
@@ -74,15 +122,23 @@ final class HelperClient: DeviceClient {
         }
     }
 
+    /// Ends the helper and leaves it off.
+    ///
+    /// The commands that are still waiting fail.
     func stop() {
         restart?.cancel()
         restart = nil
         process = nil
+        // The helper ends when its input closes.
         try? input?.close()
         input = nil
         failWaiting()
     }
 
+    /// Sends a command to the helper and waits for its answer.
+    ///
+    /// - Parameter command: What to do.
+    /// - Throws: ``DeviceError`` with the helper's reason, or ``DeviceError/helperStopped``.
     func send(_ command: Command) async throws {
         guard let input else { throw DeviceError.helperStopped }
         let id = nextID
@@ -98,8 +154,14 @@ final class HelperClient: DeviceClient {
         }
     }
 
+    /// A command with its number, as one JSON object such as `{"id": 1, "logout": true}`.
     private struct Message: Encodable {
+        /// The number that the answer repeats.
         var id: Int
+
+        /// What to do.
+        ///
+        /// Its own key ends up next to `id`.
         var command: Command
 
         private enum Key: String, CodingKey { case id }
@@ -111,6 +173,12 @@ final class HelperClient: DeviceClient {
         }
     }
 
+    /// Reads the complete lines and keeps the rest for later.
+    ///
+    /// The helper's output arrives in pieces that can end anywhere, even in the middle of a line. A
+    /// line that can't be read is logged and skipped.
+    ///
+    /// - Parameter data: The newest piece.
     private func receive(_ data: Data) {
         unread += data
         while let end = unread.firstIndex(of: UInt8(ascii: "\n")) {
@@ -127,6 +195,11 @@ final class HelperClient: DeviceClient {
         }
     }
 
+    /// Gives a command its answer.
+    ///
+    /// - Parameters:
+    ///   - id: The command's number.
+    ///   - error: Why it failed, or nil if it worked.
     private func finish(_ id: Int?, _ error: String?) {
         guard let id, let continuation = waiting.removeValue(forKey: id) else { return }
         if let error {
@@ -136,6 +209,10 @@ final class HelperClient: DeviceClient {
         }
     }
 
+    /// Shows "Offline" and starts the helper again after a while.
+    ///
+    /// The wait grows with every failure in a row, so a helper that can't run doesn't keep the Mac
+    /// busy. After a minute of running well, the count starts over.
     private func helperEnded() {
         process = nil
         input = nil
@@ -152,6 +229,7 @@ final class HelperClient: DeviceClient {
         }
     }
 
+    /// Fails all commands that will never get an answer.
     private func failWaiting() {
         let stopped = waiting.values
         waiting = [:]

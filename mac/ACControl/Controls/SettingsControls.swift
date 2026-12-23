@@ -25,13 +25,16 @@ struct SwitchStyle: ToggleStyle {
         }
         .buttonStyle(PlainStyle())
         .opacity(isEnabled ? 1 : 0.5)
+        // For VoiceOver this is an ordinary switch.
         .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
     }
 }
 
 /// The small push button in Settings.
 struct SettingsButtonStyle: ButtonStyle {
-    var isActive = false  // recording: a white border with a ring
+    /// Whether it is recording a shortcut, which adds a white border with a ring.
+    var isActive = false
+    /// Whether it holds just an icon.
     var isSquare = false
 
     func makeBody(configuration: Configuration) -> some View {
@@ -39,13 +42,19 @@ struct SettingsButtonStyle: ButtonStyle {
     }
 }
 
-/// A view of its own, because a style can't remember the pointer.
+/// The look of the push button.
+///
+/// It is a view of its own because a style can't remember the pointer.
 private struct SettingsButton<Label: View>: View {
+    /// What is on the button.
     let label: Label
+    /// Whether to show the white border with the ring.
     let isActive: Bool
+    /// Whether it holds just an icon.
     let isSquare: Bool
 
     @Environment(\.isEnabled) private var isEnabled
+    /// Whether the pointer is on it.
     @State private var isHovered = false
 
     var body: some View {
@@ -70,12 +79,19 @@ private struct SettingsButton<Label: View>: View {
     }
 }
 
-/// The compact choice in Settings: the selected segment is simply white.
+/// The compact choice in Settings.
+///
+/// The selected segment is simply white.
 struct SegmentedChoice<Choice: Hashable>: View {
+    /// What the choice is about, for VoiceOver.
     let name: String
+    /// The choices, from left to right.
     let choices: [Choice]
+    /// The selected one.
     @Binding var selection: Choice
+    /// Makes the text for a choice.
     let title: (Choice) -> String
+    /// Makes the words VoiceOver says for a choice, if they differ from the text.
     var spokenTitle: ((Choice) -> String)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

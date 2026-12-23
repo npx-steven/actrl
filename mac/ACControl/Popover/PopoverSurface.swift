@@ -1,7 +1,11 @@
 import SwiftUI
 
-/// Black, with a silver glow from the bottom while the AC is on, and a little film grain.
+/// The popover's background.
+///
+/// It is black with a little film grain. While the AC is on, a silver glow comes up from the
+/// bottom.
 struct PopoverSurface: View {
+    /// Whether to show the glow.
     let isOn: Bool
 
     var body: some View {
@@ -11,6 +15,7 @@ struct PopoverSurface: View {
             if isOn { BottomGlow(inner: 0.42, middle: 0.12) }
             Grain()
         }
+        // Blend the grain with the layers here, not with what is behind the popover.
         .compositingGroup()
         .clipShape(shape)
         .overlay { shape.strokeBorder(isOn ? Theme.Colors.borderStrong : Theme.Colors.borderSubtle) }
@@ -18,11 +23,17 @@ struct PopoverSurface: View {
     }
 }
 
-/// An ellipse of light around the middle of the bottom edge, 150% as wide and 70% as tall as the window.
+/// Light from the middle of the bottom edge.
+///
+/// The design describes an ellipse 150% as wide and 70% as tall as the window. Those are the
+/// distances from its center, so the view is twice that size.
 struct BottomGlow: View {
+    /// How strong the light is at the bottom edge, from 0 to 1.
     let inner: Double
+    /// How strong it is a little under halfway out.
     let middle: Double
-    var extraHeight: CGFloat = 0  // of the window, above this view
+    /// How much of the window is above this view, such as the title bar.
+    var extraHeight: CGFloat = 0
 
     var body: some View {
         GeometryReader { area in
@@ -37,6 +48,7 @@ struct BottomGlow: View {
     }
 }
 
+/// A fine film grain over the background.
 struct Grain: View {
     var body: some View {
         Image(.grain)
