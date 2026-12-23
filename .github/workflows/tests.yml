@@ -1,0 +1,19 @@
+# Runs the Python helper's tests for every pull request and every change to main.
+# They use a simulated AC, so they need no SmartHQ account.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  helper:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv run --locked pytest

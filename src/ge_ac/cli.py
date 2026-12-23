@@ -7,7 +7,8 @@ from dataclasses import asdict
 import aiohttp
 from gehomesdk import GeException
 
-from ge_ac.controller import AcController, MODES, FAN_SPEEDS
+from ge_ac.accounts import account_from_env
+from ge_ac.controller import AcController, CommandRejectedError, LoginRequiredError, MODES, FAN_SPEEDS
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ac", description="Control GE Air Conditioner")
@@ -32,13 +33,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     return parser
 
-def prompt_code() -> str:
+async def prompt_code() -> str:
     # stderr keeps the prompt out of `ac status --json` output
     print("Enter the verification code you received: ", end="", file=sys.stderr, flush=True)
     return input().strip()
 
 async def run(args: argparse.Namespace) -> None:
-    ac = AcController(prompt_code=prompt_code)
+    ac = AcController(account_from_env(), prompt_code=prompt_code)
 
     if args.command == "login":
         await ac.login()
@@ -54,9 +55,13 @@ async def run(args: argparse.Namespace) -> None:
                 print(json.dumps(asdict(status)))
             else:
                 power = "On" if status.power else "Off"
+                target, room = (
+                    "not reported" if t is None else f"{t}°F"
+                    for t in (status.target_temp, status.room_temp)
+                )
                 print(
                     f"power: {power} · mode: {status.mode} · fan speed: {status.fan_speed} · "
-                    f"target {status.target_temp}°F · room {status.room_temp}°F"
+                    f"target {target} · room {room}"
                 )
 
         elif args.command == "power":
@@ -82,7 +87,17 @@ def main() -> None:
     args = build_parser().parse_args()
     try:
         asyncio.run(run(args))
-    except (ValueError, TimeoutError, ConnectionError, GeException, aiohttp.ClientError) as e:
+    except LoginRequiredError as e:
+        print(f"Error: {e}. Run: ac login", file=sys.stderr)
+        sys.exit(1)
+    except (
+        ValueError,
+        TimeoutError,
+        ConnectionError,
+        CommandRejectedError,
+        GeException,
+        aiohttp.ClientError,
+    ) as e:
         print(f"Error: {str(e) or type(e).__name__}", file=sys.stderr)
         sys.exit(1)
 
