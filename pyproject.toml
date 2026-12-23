@@ -3,6 +3,8 @@ name = "ge-ac"
 version = "0.1.0"
 description = "The Python helper behind AC Control, a Mac menu bar app for GE air conditioners"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Steven", email = "106054873+stevenpartida@users.noreply.github.com" }
 ]

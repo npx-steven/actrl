@@ -47,3 +47,7 @@ and Xcode shows them when you Option-click a name.
 `./packaging/build.sh` builds the app and its disk image into `dist/`. It needs Xcode and
 [uv](https://docs.astral.sh/uv/).
 Pushing a tag such as `v0.1.0` builds it for both kinds of Mac and publishes a GitHub release.
+
+## License
+
+[MIT](LICENSE). The 3D view uses [three.js](https://threejs.org), which has its own MIT license.
