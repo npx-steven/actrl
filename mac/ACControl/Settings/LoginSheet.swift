@@ -44,7 +44,7 @@ struct LoginSheet: View {
 
     /// The first step: email address, password and region.
     @ViewBuilder private var details: some View {
-        heading("Log in to SmartHQ", "Use the email and password from the SmartHQ app. AC Control doesn’t save your password.")
+        heading("Log in to SmartHQ", "Use the email and password from the SmartHQ app. ACtrl doesn’t save your password.")
         Form {
             TextField("Email:", text: $login.email).textContentType(.username).focused($focus, equals: .email)
             SecureField("Password:", text: $login.password).textContentType(.password).focused($focus, equals: .password)

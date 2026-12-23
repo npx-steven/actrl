@@ -1,9 +1,9 @@
 import AppKit
 import Observation
 
-/// Starts AC Control and connects its parts.
+/// Starts ACtrl and connects its parts.
 ///
-/// AC Control lives in the menu bar and has no icon in the Dock. This is the place to start
+/// ACtrl lives in the menu bar and has no icon in the Dock. This is the place to start
 /// reading: ``applicationDidFinishLaunching(_:)`` creates every part and shows how they work
 /// together.
 ///

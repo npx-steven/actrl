@@ -32,7 +32,7 @@ struct DevicePane: View {
             Button("Log Out", action: model.logOut).keyboardShortcut(.defaultAction)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("AC Control won’t be able to control \(model.deviceName) until you log in again.")
+            Text("ACtrl won’t be able to control \(model.deviceName) until you log in again.")
         }
         .alert("Rename AC", isPresented: $isRenaming) {
             TextField(model.device?.modelName ?? "", text: $newName).accessibilityLabel("AC name")
@@ -40,7 +40,7 @@ struct DevicePane: View {
                 .keyboardShortcut(.defaultAction)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This name shows in AC Control and its notifications. Leave it empty to use the model name.")
+            Text("This name shows in ACtrl and its notifications. Leave it empty to use the model name.")
         }
         // Keep names to 40 characters, unless the model's own name is longer.
         .onChange(of: newName) {

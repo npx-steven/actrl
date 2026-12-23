@@ -17,7 +17,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		AC0000000000000000000011 /* AC Control.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "AC Control.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		AC0000000000000000000011 /* ACtrl.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "ACtrl.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		AC0000000000000000000012 /* ACControlTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ACControlTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -50,7 +50,7 @@
 		AC0000000000000000000003 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				AC0000000000000000000011 /* AC Control.app */,
+				AC0000000000000000000011 /* ACtrl.app */,
 				AC0000000000000000000012 /* ACControlTests.xctest */,
 			);
 			name = Products;
@@ -76,7 +76,7 @@
 			);
 			name = ACControl;
 			productName = ACControl;
-			productReference = AC0000000000000000000011 /* AC Control.app */;
+			productReference = AC0000000000000000000011 /* ACtrl.app */;
 			productType = "com.apple.product-type.application";
 		};
 		AC0000000000000000000024 /* ACControlTests */ = {
@@ -199,13 +199,13 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "AC Control";
+				INFOPLIST_KEY_CFBundleDisplayName = "ACtrl";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.npx-steven.ac-control";
 				PRODUCT_MODULE_NAME = ACControl;
-				PRODUCT_NAME = "AC Control";
+				PRODUCT_NAME = "ACtrl";
 			};
 			name = Debug;
 		};
@@ -218,13 +218,13 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "AC Control";
+				INFOPLIST_KEY_CFBundleDisplayName = "ACtrl";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.npx-steven.ac-control";
 				PRODUCT_MODULE_NAME = ACControl;
-				PRODUCT_NAME = "AC Control";
+				PRODUCT_NAME = "ACtrl";
 			};
 			name = Release;
 		};
@@ -237,7 +237,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.npx-steven.ac-control.tests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AC Control.app/Contents/MacOS/AC Control";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ACtrl.app/Contents/MacOS/ACtrl";
 			};
 			name = Debug;
 		};
@@ -250,7 +250,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.npx-steven.ac-control.tests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AC Control.app/Contents/MacOS/AC Control";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ACtrl.app/Contents/MacOS/ACtrl";
 			};
 			name = Release;
 		};

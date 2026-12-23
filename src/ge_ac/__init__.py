@@ -1,9 +1,9 @@
-"""The Python helper behind AC Control, a Mac menu bar app for GE air conditioners.
+"""The Python helper behind ACtrl, a Mac menu bar app for GE air conditioners.
 
 The Mac app is written in Swift (see ``mac/``). It starts this package as a
 separate program, ``ac-helper``, and the two exchange JSON messages:
 
-    AC Control  <- JSON lines ->  service  ->  controller  ->  GE  ->  the AC
+    ACtrl  <- JSON lines ->  service  ->  controller  ->  GE  ->  the AC
 
 Modules:
     service: The program itself. Reads commands from the app, sends updates back,

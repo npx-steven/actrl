@@ -21,7 +21,7 @@ from keyring.errors import KeyringError, PasswordDeleteError
 # The packaged app gets its own entries: macOS asks for permission when one
 # program reads Keychain items that another one created. PyInstaller sets
 # sys.frozen in the program it builds.
-SERVICE = "AC Control" if getattr(sys, "frozen", False) else "ge-ac"
+SERVICE = "ACtrl" if getattr(sys, "frozen", False) else "ge-ac"
 ACCOUNT_KEY = "account"
 
 _LOGGER = logging.getLogger(__name__)

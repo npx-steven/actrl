@@ -13,10 +13,10 @@ enum MainMenu {
     /// - Returns: A menu to use as `NSApp.mainMenu`.
     static func make(settings: Selector, target: AnyObject) -> NSMenu {
         let app = NSMenu()
-        app.addItem(withTitle: "About AC Control", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "About ACtrl", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(withTitle: "Settings…", action: settings, keyEquivalent: ",").target = target
         app.addItem(.separator())
-        app.addItem(withTitle: "Quit AC Control", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: "Quit ACtrl", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")

@@ -21,7 +21,7 @@ struct GeneralPane: View {
                     label: "Open at login",
                     detail: loginItem.didFail
                         ? "Your Mac didn’t allow this change. Make it in System Settings, under Login Items."
-                        : "Starts AC Control when you log in to your Mac. On by default."
+                        : "Starts ACtrl when you log in to your Mac. On by default."
                 ) {
                     HStack(spacing: 10) {
                         if loginItem.didFail {
@@ -33,7 +33,7 @@ struct GeneralPane: View {
                         }
                         Toggle("Open at login", isOn: $loginItem.isOn)
                             .toggleStyle(SwitchStyle())
-                            .accessibilityHint("Starts AC Control when you log in to your Mac.")
+                            .accessibilityHint("Starts ACtrl when you log in to your Mac.")
                     }
                 }
             }
@@ -55,7 +55,7 @@ struct GeneralPane: View {
             }
             SettingsSection(title: "Keyboard") {
                 SettingsRow(
-                    label: "Open AC Control",
+                    label: "Open ACtrl",
                     detail: shortcut.isBlocked
                         ? "Doesn’t work now, because another app or macOS uses this shortcut."
                         : "Opens the controls from any app."
@@ -110,13 +110,13 @@ struct GeneralPane: View {
     /// The app's version and a button to quit.
     private var footer: some View {
         HStack {
-            Text("AC Control \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+            Text("ACtrl \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
                 .font(Theme.Fonts.rowDetail)
                 .foregroundStyle(Theme.Colors.textMuted)
             Spacer()
             Button { NSApp.terminate(nil) } label: {
                 HStack(spacing: 8) {
-                    Text("Quit AC Control")
+                    Text("Quit ACtrl")
                     Text("⌘Q")
                         .font(Theme.Fonts.section)
                         .foregroundStyle(Theme.Colors.textMuted)
