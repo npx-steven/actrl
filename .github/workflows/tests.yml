@@ -1,5 +1,5 @@
 # Runs the Python helper's tests for every pull request and every change to main.
-# They use a simulated AC, so they need no SmartHQ account.
+# They use a simulated AC and Keychain, so they need no SmartHQ account and no Mac.
 name: Tests
 
 on:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   helper:
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
