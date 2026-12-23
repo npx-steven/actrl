@@ -2,8 +2,7 @@ import SwiftUI
 
 /// Every color, size and timing of the design.
 ///
-/// The values come from `design-handoff/tokens/ac-control.tokens.json`. Views use these names, so a
-/// value has to change in only one place.
+/// Views use these names instead of raw values, so a value has to change in only one place.
 enum Theme {
     /// The colors.
     ///
