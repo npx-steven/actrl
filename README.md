@@ -48,8 +48,11 @@ and Xcode shows them when you Option-click a name.
 
 `./packaging/build.sh` builds the app and its disk image into `dist/`. It needs Xcode 26 or later and
 [uv](https://docs.astral.sh/uv/).
-Pushing a tag such as `v0.1.0` builds it for both kinds of Mac and publishes a GitHub release.
+To publish a release, set the version in `pyproject.toml`, run `uv lock` and push a tag with the
+same number, such as `v1.0`. GitHub then builds the app for both kinds of Mac. To only try that
+build, run the Release workflow by hand on the Actions page: that publishes nothing.
 
 ## License
 
-[MIT](LICENSE). The 3D view uses [three.js](https://threejs.org), which has its own MIT license.
+[MIT](LICENSE). The app also contains software by others, such as Python and
+[three.js](https://threejs.org). Their licenses are in `Contents/Resources/Licenses.txt` inside the app.

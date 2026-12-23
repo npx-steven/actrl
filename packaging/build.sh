@@ -10,13 +10,16 @@ export UV_PROJECT_ENVIRONMENT=build/venv
 uv sync --locked --managed-python --no-editable --reinstall-package ge-ac
 uv run --no-sync pyinstaller packaging/ac-helper.spec --noconfirm
 
+# The version in pyproject.toml counts for the app too
 xcodebuild -project mac/ACControl.xcodeproj -scheme ACControl -configuration Release \
-    -derivedDataPath build/xcode-release ARCHS="$(uname -m)" -quiet build
+    -derivedDataPath build/xcode-release ARCHS="$(uname -m)" \
+    MARKETING_VERSION="$(uv version --short)" -quiet build
 
 app="dist/ACtrl.app"
 rm -rf "$app"
 ditto "build/xcode-release/Build/Products/Release/ACtrl.app" "$app"
 ditto dist/ac-helper "$app/Contents/Resources/ac-helper"
+cp dist/Licenses.txt "$app/Contents/Resources/"
 codesign --force --options runtime --sign - "$app"  # again, now that the helper is inside
 codesign --verify --deep --strict "$app"
 
