@@ -7,6 +7,8 @@
 **Control your GE air conditioner from your Mac's menu bar.**
 
 [![macOS 14 or later](https://img.shields.io/badge/macOS-14%2B-black)](#installation)
+[![Swift 6](https://img.shields.io/badge/Swift-6-black?logo=swift&logoColor=white)](#building-from-source)
+[![Python 3.13](https://img.shields.io/badge/Python-3.13-black?logo=python&logoColor=white)](#building-from-source)
 [![MIT license](https://img.shields.io/badge/license-MIT-black)](LICENSE)
 
 </div>
