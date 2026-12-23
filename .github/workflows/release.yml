@@ -10,6 +10,7 @@ on:
 jobs:
   build:
     strategy:
+      fail-fast: false  # One failed build shouldn't cancel the other
       matrix:
         runner: [macos-26, macos-26-intel]  # Apple silicon and Intel, with Xcode 26
     runs-on: ${{ matrix.runner }}
