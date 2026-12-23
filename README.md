@@ -39,7 +39,7 @@ You need:
 > There is no download yet, so steps 1 to 3 don't work until the first release. Until then,
 > [build ACtrl yourself](#building-from-source) and continue with step 4.
 
-1. Download the disk image from the [latest release](https://github.com/npx-steven/ge-ac-cli/releases/latest):
+1. Download the disk image from the [latest release](https://github.com/npx-steven/actrl/releases/latest):
    `ACtrl-arm64.dmg` for Apple silicon (M1 or later), or `ACtrl-x86_64.dmg` for Intel.
 2. Open it and drag **ACtrl** into **Applications**.
 3. Open ACtrl. The first time, macOS says it can't verify the app, because it isn't signed with a
@@ -91,7 +91,7 @@ ACtrl asks your AC what it can do and shows only those controls:
 
 Energy saver mode and timers aren't supported, and ACtrl controls one AC at a time.
 
-Do you have another model? [Open an issue](https://github.com/npx-steven/ge-ac-cli/issues) with its
+Do you have another model? [Open an issue](https://github.com/npx-steven/actrl/issues) with its
 model number and tell us what works and what doesn't.
 
 ## Privacy
@@ -124,8 +124,8 @@ You need [uv](https://docs.astral.sh/uv/) and Xcode 26 or later, in your Applica
 needs a newer macOS than ACtrl does: macOS 15.6 or later.
 
 ```bash
-git clone https://github.com/npx-steven/ge-ac-cli.git
-cd ge-ac-cli
+git clone https://github.com/npx-steven/actrl.git
+cd actrl
 ./packaging/build.sh
 ```
 
