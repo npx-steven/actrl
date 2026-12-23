@@ -67,8 +67,8 @@ extension Problem {
             )
         case .stopped:
             self.init(
-                title: "AC Control isn’t working",
-                advice: "The part that talks to the AC stopped. If trying again doesn’t help, quit and reopen AC Control."
+                title: "ACtrl isn’t working",
+                advice: "The part that talks to the AC stopped. If trying again doesn’t help, quit and reopen ACtrl."
             )
         case .noAppliance:
             self.init(
@@ -93,7 +93,7 @@ extension Problem {
     /// This Mac has no network.
     private static let noInternet = Problem(
         title: "Your Mac is offline",
-        advice: "Connect to the internet to control your AC. AC Control then reconnects by itself.",
+        advice: "Connect to the internet to control your AC. ACtrl then reconnects by itself.",
         symbol: "wifi.slash", action: .openNetworkSettings
     )
 
@@ -132,7 +132,7 @@ extension DeviceError {
         case .unreachable:
             "Can’t reach SmartHQ. Check your internet connection, then try again."
         case .keychain:
-            "AC Control wasn’t allowed to save the login in your Keychain. Try again, and choose Allow if your Mac asks."
+            "ACtrl wasn’t allowed to save the login in your Keychain. Try again, and choose Allow if your Mac asks."
         case .stopped:
             "The login was interrupted. Try again."
         case .noAnswer, .acOffline, .refused, .other:

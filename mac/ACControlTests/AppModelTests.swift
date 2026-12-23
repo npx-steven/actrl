@@ -281,7 +281,7 @@ struct AppModelTests {
     @Test(arguments: [
         (SimulatedClient.Preset.full, nil), (.connecting, nil),
         (.offline, "Can’t reach SmartHQ"), (.acOffline, "The AC is offline"),
-        (.stopped, "AC Control isn’t working"), (.noAppliance, "No air conditioner found"),
+        (.stopped, "ACtrl isn’t working"), (.noAppliance, "No air conditioner found"),
         (.loggedOut, "Log in to control your AC"), (.loginExpired, "Log in to SmartHQ again"),
     ])
     func everyCauseHasItsOwnMessage(preset: SimulatedClient.Preset, title: String?) {

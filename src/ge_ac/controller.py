@@ -541,7 +541,7 @@ def check_changes(
         capabilities: What the AC can do.
 
     Raises:
-        ValueError: It can't, with a reason to show the user.
+        ValueError: It can't, with the reason for the log.
     """
     if not changes:
         raise ValueError("Nothing to change")

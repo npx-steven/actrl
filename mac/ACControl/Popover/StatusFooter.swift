@@ -48,14 +48,14 @@ private struct GearMenu: View {
         Menu {
             Button("Settings…", action: onSettings)
                 .keyboardShortcut(",")
-            Button("About AC Control") {
+            Button("About ACtrl") {
                 // The app isn't active while the popover is open, so the window could open behind
                 // others.
                 NSApp.activate()
                 NSApp.orderFrontStandardAboutPanel()
             }
             Divider()
-            Button("Quit AC Control") { NSApp.terminate(nil) }
+            Button("Quit ACtrl") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         } label: {
             Image(.gear)

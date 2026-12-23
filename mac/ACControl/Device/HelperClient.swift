@@ -47,7 +47,7 @@ final class HelperClient: DeviceClient {
     /// Problems for the developer to read in the Console app.
     ///
     /// Commands are never logged, because one of them holds the password.
-    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "AC Control", category: "helper")
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ACtrl", category: "helper")
 
     /// Prepares the client without starting the helper.
     ///

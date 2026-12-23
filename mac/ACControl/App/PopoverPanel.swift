@@ -33,7 +33,7 @@ final class PopoverPanel: NSPanel {
         let host = NSHostingController(rootView: content)
         host.sizingOptions = .preferredContentSize
         contentViewController = host
-        title = "AC Control"
+        title = "ACtrl"
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true

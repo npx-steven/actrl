@@ -27,7 +27,7 @@ final class StatusItem: NSObject {
         button.action = #selector(clicked)
         // React to the press itself, not to letting go, as menus do.
         button.sendAction(on: .leftMouseDown)
-        button.setAccessibilityLabel("AC Control")
+        button.setAccessibilityLabel("ACtrl")
     }
 
     /// Shows a temperature next to the icon.
