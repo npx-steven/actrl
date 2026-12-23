@@ -6,8 +6,8 @@ import Testing
 
 struct AppSettingsTests {
     @Test func choicesAreKept() {
-        let name = UUID().uuidString
-        let settings = AppSettings(store: UserDefaults(suiteName: name)!)
+        let store = MemoryStore()
+        let settings = AppSettings(store: store)
         #expect(settings.menuBarDisplay == .auto && settings.pane == .general)
         #expect(settings.notifiesFilter && settings.notifiesConnection && !settings.notifiesTarget)
         settings.unit = .celsius
@@ -16,11 +16,10 @@ struct AppSettingsTests {
         settings.notifiesConnection = false
         settings.notifiesTarget = true
         settings.rename(Device(id: "A", modelName: "Model"), to: " Bedroom ")
-        let again = AppSettings(store: UserDefaults(suiteName: name)!)
+        let again = AppSettings(store: store)
         #expect(again.unit == .celsius && again.menuBarDisplay == .iconOnly && again.pane == .device)
         #expect(!again.notifiesConnection && again.notifiesTarget)
         #expect(again.customNames == ["A": "Bedroom"])
-        UserDefaults().removePersistentDomain(forName: name)
     }
 
     @Test func eachACHasItsOwnName() {

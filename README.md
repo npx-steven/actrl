@@ -46,7 +46,7 @@ and Xcode shows them when you Option-click a name.
 
 ## Building the app
 
-`./packaging/build.sh` builds the app and its disk image into `dist/`. It needs Xcode and
+`./packaging/build.sh` builds the app and its disk image into `dist/`. It needs Xcode 26 or later and
 [uv](https://docs.astral.sh/uv/).
 Pushing a tag such as `v0.1.0` builds it for both kinds of Mac and publishes a GitHub release.
 

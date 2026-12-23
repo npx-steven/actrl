@@ -3,7 +3,6 @@
 import json
 
 import keyring
-import pytest
 from keyring.errors import KeyringError
 
 from ge_ac import accounts

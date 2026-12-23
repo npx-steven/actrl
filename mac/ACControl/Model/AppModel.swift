@@ -335,7 +335,7 @@ final class AppModel {
     private func change(_ changes: Changes) {
         guard isReachable else { return }
         // A temperature chosen just before goes first, to keep the user's order.
-        sendTarget()  // keep the user's order
+        sendTarget()
         var changes = changes
         if changes.on == nil, !isOn { changes.on = true }
         send(changes)

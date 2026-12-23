@@ -53,7 +53,8 @@ final class LoginItem {
             do {
                 try newValue ? service.register() : service.unregister()
             } catch {
-                Logger(subsystem: "ACtrl", category: "login item").error("\(error.localizedDescription)")
+                Logger(subsystem: Bundle.main.bundleIdentifier ?? "ACtrl", category: "login item")
+                    .error("\(error.localizedDescription)")
                 didFail = true
             }
             status = service.status
