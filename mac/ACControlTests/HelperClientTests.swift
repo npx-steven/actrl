@@ -31,13 +31,13 @@ struct HelperClientTests {
         // Answers the first two commands in reverse order
         let (client, _) = try client(#"""
         read a; read b
-        echo '{"id": 2, "ok": true}'; echo '{"id": 1, "ok": false, "error": "The AC is offline"}'; cat > /dev/null
+        echo '{"id": 2, "ok": true}'; echo '{"id": 1, "ok": false, "code": "acOffline", "error": "Details"}'; cat > /dev/null
         """#)
         client.start()
         let first = Task { try await client.send(.set(Changes(on: true))) }
         let second = Task { try await client.send(.reconnect) }
         try await second.value
-        await #expect(throws: DeviceError(message: "The AC is offline")) { try await first.value }
+        await #expect(throws: DeviceError(reason: .acOffline, details: "Details")) { try await first.value }
         client.stop()
     }
 
@@ -45,18 +45,26 @@ struct HelperClientTests {
         let (client, events) = try client(#"echo '{"connection": "connected"}'; read line"#, retry: .milliseconds(50))
         client.start()
         await eventually { events.all == [.connection(.connected)] }
-        await #expect(throws: DeviceError.helperStopped) { try await client.send(.reconnect) }
-        await eventually { events.all == [.connection(.connected), .connection(.offline), .connection(.connected)] }
+        await #expect(throws: DeviceError(reason: .stopped)) { try await client.send(.reconnect) }
+        await eventually { events.all == [.connection(.connected), .connection(.connecting), .connection(.connected)] }
         client.stop()
     }
 
-    @Test func aMissingHelperIsOffline() async throws {
+    @Test func aHelperThatKeepsStoppingIsAProblem() async throws {
+        let (client, events) = try client("exit 1", retry: .milliseconds(20))
+        client.start()
+        await eventually { events.all.count >= 3 }
+        #expect(events.all.prefix(3) == [.connection(.connecting), .connection(.connecting), .connection(.stopped)])
+        client.stop()
+    }
+
+    @Test func aMissingHelperIsAProblem() async throws {
         let client = HelperClient(program: URL(filePath: "/nowhere/ac-helper"), retryDelays: [.seconds(30)])
         let events = Events()
         client.onEvent = { events.all.append($0) }
         client.start()
-        #expect(events.all == [.connection(.offline)])
-        await #expect(throws: DeviceError.helperStopped) { try await client.send(.reconnect) }
+        #expect(events.all == [.connection(.stopped)])
+        await #expect(throws: DeviceError(reason: .stopped)) { try await client.send(.reconnect) }
         client.stop()
     }
 

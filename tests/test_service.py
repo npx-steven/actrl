@@ -6,11 +6,21 @@ import logging
 import time
 
 import aiohttp
+import keyring
 import pytest
-from gehomesdk import ErdCode, GeClientState
+from gehomesdk import (
+    ErdCode,
+    GeAuthFailedError,
+    GeAuthTermsRequiredError,
+    GeClientState,
+    GeGeneralServerError,
+    GeSmartHqLogin,
+)
+from keyring.errors import KeyringError
 
 from ge_ac import accounts, service
 from ge_ac.accounts import Account
+from ge_ac.controller import AcOfflineError, CommandRejectedError, NoAnswerError
 from ge_ac.service import AcService
 from simulated_ge import EMAIL, PASSWORD, SAVED_TOKEN, portable, run, wait_until, window
 
@@ -25,7 +35,9 @@ CONNECTED = {"connection": "connected"}
 CONNECTING = {"connection": "connecting"}
 OFFLINE = {"connection": "offline"}
 NO_APPLIANCE = {"connection": "offline", "reason": "noAppliance"}
+AC_OFFLINE = {"connection": "offline", "reason": "acOffline"}
 LOGGED_OUT = {"connection": "loggedOut"}
+CODES = {code for _, code in service.ERROR_CODES} | {"other"}
 
 
 @pytest.fixture(autouse=True)
@@ -83,7 +95,9 @@ class Helper:
         last: dict[str, dict] = {}
         for message in self.sent:
             if "id" in message:
-                assert message["ok"] is True or (message["error"] and type(message["error"]) is str)
+                if not message["ok"]:
+                    assert message["code"] in CODES
+                    assert message["error"] and type(message["error"]) is str
                 if message["ok"] and self._names.get(message["id"]) in ("login", "logout"):
                     # Only these make the helper forget the AC and send it again
                     last.pop("capabilities", None)
@@ -126,8 +140,8 @@ class Helper:
 
     async def fail(self, **command) -> str:
         reply = await self.do(**command)
-        assert reply["ok"] is False and reply.keys() == {"id", "ok", "error"}
-        return reply["error"]
+        assert reply["ok"] is False and reply.keys() == {"id", "ok", "code", "error"}
+        return reply["code"]
 
     def updates(self, kind: str) -> list[dict]:
         return [m for m in self.sent if kind in m]
@@ -328,11 +342,11 @@ def test_ac_offline_without_any_values(cloud, ac, logged_in, monkeypatch, answer
 
     async def action(helper):
         await helper.fail(set={"on": True})
-        await helper.connection(OFFLINE)
+        await helper.connection(AC_OFFLINE)
         await helper.fail(set={"on": True})
         await asyncio.sleep(1)  # several more tries
         await helper.fail(set={"target": 75})
-        assert helper.updates("connection") == [CONNECTING, OFFLINE]
+        assert helper.updates("connection") == [CONNECTING, AC_OFFLINE]
         assert ac.writes == []
 
         ac.online, ac.reports, ac.report_error = True, True, None
@@ -379,12 +393,12 @@ def test_ac_offline_at_once(cloud, ac, logged_in):
     async def action(helper):
         await helper.connection(CONNECTED)
         cloud.set_online(ac, False)
-        await helper.connection(OFFLINE, timeout=2)
-        assert "error" in await helper.do(set={"on": True})
+        await helper.connection(AC_OFFLINE, timeout=2)
+        assert await helper.fail(set={"on": True}) == "acOffline"
         assert ac.writes == []
         cloud.set_online(ac, True)
         await helper.connection(CONNECTED, timeout=2)
-        assert helper.updates("connection") == [CONNECTING, CONNECTED, OFFLINE, CONNECTED]
+        assert helper.updates("connection") == [CONNECTING, CONNECTED, AC_OFFLINE, CONNECTED]
 
     scenario(action)
 
@@ -393,7 +407,7 @@ def test_ac_offline_from_the_start(cloud, ac, logged_in):
     ac.online = False
 
     async def action(helper):
-        await helper.connection(OFFLINE, timeout=3)
+        await helper.connection(AC_OFFLINE, timeout=3)
         assert CONNECTED not in helper.sent
         cloud.set_online(ac, True)
         await helper.connection(CONNECTED)
@@ -705,8 +719,8 @@ def test_wrong_code_then_right_code(cloud):
     async def action(helper):
         login = helper.start(login=LOGIN)
         await helper.until({"needsCode": True})
-        await helper.fail(loginCode="000000")
-        await helper.fail(loginCode="111111")
+        assert await helper.fail(loginCode="000000") == "wrongCode"
+        assert await helper.fail(loginCode="111111") == "wrongCode"
         assert helper.replies(login) == []
         await helper.succeed(loginCode="123456")
         assert (await helper.reply(login))["ok"] is True
@@ -717,7 +731,7 @@ def test_wrong_code_then_right_code(cloud):
 def test_wrong_password_when_logged_out(cloud, keychain):
     async def action(helper):
         await helper.connection(LOGGED_OUT)
-        await helper.fail(login=LOGIN | {"password": "wrong-password"})
+        assert await helper.fail(login=LOGIN | {"password": "wrong-password"}) == "loginRefused"
         await asyncio.sleep(0.1)
         assert helper.updates("connection") == [LOGGED_OUT]
         assert "wrong-password" not in json.dumps(helper.sent)
@@ -745,10 +759,82 @@ def test_login_without_internet(cloud):
     cloud.internet = False
 
     async def action(helper):
-        await helper.fail(login=LOGIN)
+        assert await helper.fail(login=LOGIN) == "unreachable"
 
     scenario(action)
     assert accounts.load_account() is None
+
+
+def test_login_that_cannot_be_saved(cloud, monkeypatch):
+    """Without the check, the app would say "logged in" and then ask to log in again."""
+
+    def refuse(*_):
+        raise KeyringError("the user said no")
+
+    monkeypatch.setattr(keyring, "set_password", refuse)
+
+    async def action(helper):
+        assert await helper.fail(login=LOGIN) == "keychain"
+        await asyncio.sleep(0.1)
+        assert helper.updates("connection") == [LOGGED_OUT]
+
+    scenario(action)
+
+
+def test_code_that_cannot_be_sent(cloud, monkeypatch):
+    cloud.code = "123456"
+
+    async def refuse(*_):
+        raise GeAuthFailedError("Missing session token for MFA; call async_login first")
+
+    monkeypatch.setattr(GeSmartHqLogin, "async_send_code", refuse)
+
+    async def action(helper):
+        assert await helper.fail(login=LOGIN) == "codeNotSent"
+        assert helper.updates("needsCode") == []
+
+    scenario(action)
+
+
+def test_new_terms_after_the_code(cloud, monkeypatch):
+    """This isn't a wrong code, so asking for another one would never end."""
+    cloud.code = "123456"
+
+    async def refuse(*_):
+        raise GeAuthTermsRequiredError("Terms acceptance required.")
+
+    monkeypatch.setattr(GeSmartHqLogin, "async_submit_code", refuse)
+
+    async def action(helper):
+        login = helper.start(login=LOGIN)
+        await helper.until({"needsCode": True})
+        assert await helper.fail(loginCode="123456") == "termsRequired"
+        assert (await helper.reply(login))["code"] == "termsRequired"
+        assert len(helper.updates("needsCode")) == 1
+
+    scenario(action)
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (NoAnswerError(), "noAnswer"),
+        (AcOfflineError(), "acOffline"),
+        (CommandRejectedError(), "refused"),
+        (ConnectionError("Not connected to SmartHQ"), "unreachable"),
+        (TimeoutError(), "unreachable"),
+        (aiohttp.ServerDisconnectedError(), "unreachable"),
+        (GeGeneralServerError("Server error (503)"), "unreachable"),
+        (GeAuthFailedError("Login failed (400)"), "loginRefused"),
+        (GeAuthTermsRequiredError("Terms acceptance required."), "termsRequired"),
+        (ValueError("90°F is out of range"), "other"),
+        (service.CommandError("Login cancelled"), "other"),
+    ],
+    ids=lambda value: value if isinstance(value, str) else type(value).__name__,
+)
+def test_error_codes(error, code):
+    reply = service.failure(error)
+    assert reply["ok"] is False and reply["code"] == code and reply["error"]
 
 
 def test_cancel_login_waiting_for_a_code(cloud, logged_in):

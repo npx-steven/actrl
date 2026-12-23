@@ -1,7 +1,17 @@
+# Login details
 .env
+
+# Python
 .venv/
 __pycache__/
+.pytest_cache/
+
+# Builds: build/ holds the parts, dist/ the finished app
 build/
 dist/
+
+# macOS, Xcode and editors
 .DS_Store
 xcuserdata/
+.vscode/
+.idea/

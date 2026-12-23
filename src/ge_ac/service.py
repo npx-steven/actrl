@@ -7,7 +7,8 @@ conversation is in ``mac/ACControl/Device/HelperClient.swift``, and the messages
 are defined in ``Messages.swift`` next to it.
 
 Commands, each answered once with {"id": …, "ok": true} or with
-{"id": …, "ok": false, "error": "the reason"}:
+{"id": …, "ok": false, "code": "noAnswer", "error": "details for the log"}. The app
+chooses its own words for each code: see ERROR_CODES.
     {"id": 1, "set": {"on": true, "mode": "Cool", "target": 72}}
     {"id": 2, "login": {"email": "…", "password": "…", "region": "US"}}
     {"id": 3, "loginCode": "123456"}
@@ -19,7 +20,8 @@ Updates, sent when something changes:
     {"capabilities": {…}}  What the AC can do. See Capabilities.to_message().
     {"state": {…}}  What the AC is set to. See capabilities.read_state().
     {"connection": "connected"}  Or "connecting", "offline" or "loggedOut".
-        "offline" can come with "reason": "noAppliance".
+        "offline" means that GE can't be reached, unless it comes with
+        "reason": "acOffline" or "reason": "noAppliance".
     {"account": {"email": "…", "region": "US"}}  Or null when logged out.
     {"needsCode": true}  GE sent the user a verification code. Sent again after
         a wrong code.
@@ -40,18 +42,57 @@ from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
 
-from gehomesdk import GeAuthFailedError
+import aiohttp
+from gehomesdk import (
+    GeAuthFailedError,
+    GeAuthMfaRequiredError,
+    GeAuthTermsRequiredError,
+    GeGeneralServerError,
+)
 
 from ge_ac.accounts import Account, forget, load_account, save_account
-from ge_ac.controller import AcController, LoginRequiredError, NoApplianceError, log_in
+from ge_ac.controller import (
+    AcController,
+    AcOfflineError,
+    CodeNotSentError,
+    CommandRejectedError,
+    KeychainError,
+    LoginRequiredError,
+    NoAnswerError,
+    NoApplianceError,
+    WrongCodeError,
+    log_in,
+)
 
 OFFLINE_SECONDS = 30  # How long a lost connection counts as "connecting".
 RETRY_SECONDS = (5, 10, 20, 30)  # Waits between attempts. The last one repeats.
 MAX_LINE_BYTES = 64 * 1024  # The longest command we accept.
 
+# What the app is told about each error. The first match counts, so an error comes
+# before the more general one it is based on.
+ERROR_CODES: tuple[tuple[type[Exception], str], ...] = (
+    (NoAnswerError, "noAnswer"),
+    (AcOfflineError, "acOffline"),
+    (CommandRejectedError, "refused"),
+    (WrongCodeError, "wrongCode"),
+    (CodeNotSentError, "codeNotSent"),
+    (GeAuthMfaRequiredError, "codeNotSent"),
+    (GeAuthTermsRequiredError, "termsRequired"),
+    (GeAuthFailedError, "loginRefused"),
+    (KeychainError, "keychain"),
+    # Everything that goes wrong on the way to GE. OSError includes ConnectionError
+    # and TimeoutError.
+    (aiohttp.ClientError, "unreachable"),
+    (GeGeneralServerError, "unreachable"),
+    (OSError, "unreachable"),
+)
+
+# The "connection" update while GE can be reached but the AC can't.
+AC_OFFLINE = {"connection": "offline", "reason": "acOffline"}
+
 
 class CommandError(Exception):
-    """A command that can't be carried out. Its message is shown to the user."""
+    """A command that can't be carried out."""
 
 
 class AcService:
@@ -65,6 +106,7 @@ class AcService:
         rejected: Whether GE no longer accepts the saved login. We stop trying
             until the user logs in again.
         no_appliance: Whether the account turned out to have no AC.
+        ac_offline: Whether the last attempt reached GE but not the AC.
         appliance_id: The AC we found first. Reconnecting looks for the same one,
             so an account with two doesn't switch between them.
         lost_at: When the connection was lost, or None while connected to GE.
@@ -82,6 +124,7 @@ class AcService:
 
         self.rejected = False
         self.no_appliance = False
+        self.ac_offline = False
         self.appliance_id: str | None = None
         self.lost_at: float | None = time.monotonic()
 
@@ -132,7 +175,7 @@ class AcService:
         try:
             await self._run_command(command)
         except Exception as e:
-            self.send(reply | {"ok": False, "error": describe(e)})
+            self.send(reply | failure(e))
         else:
             self.send(reply | {"ok": True})
 
@@ -181,6 +224,7 @@ class AcService:
         """Handle "reconnect": drop any connection and start a new one now."""
         self.lost_at = time.monotonic()
         self.no_appliance = False
+        self.ac_offline = False
         self._retry.set()
 
     async def _log_in(self, details: Any) -> None:
@@ -303,6 +347,7 @@ class AcService:
         self.ac = None
         self.appliance_id = None
         self.no_appliance = False
+        self.ac_offline = False
         for kind in ("capabilities", "state"):
             self._sent.pop(kind, None)  # Send them again after the next login.
 
@@ -341,6 +386,7 @@ class AcService:
                     failures = 0
                     if ac is self.ac:
                         self.no_appliance = False
+                        self.ac_offline = False
                         self.appliance_id = ac.appliance.mac_addr
                     await self._watch(ac)
             except (LoginRequiredError, GeAuthFailedError):
@@ -354,6 +400,8 @@ class AcService:
                     self.appliance_id = None
             except Exception as e:
                 print(f"Connection failed: {describe(e)}", file=sys.stderr)
+                if ac is self.ac:
+                    self.ac_offline = isinstance(e, AcOfflineError)
             finally:
                 await ac.disconnect()
                 if ac is self.ac:
@@ -445,13 +493,14 @@ class AcService:
         if self.ac is not None and self.ac.is_connected:
             self.lost_at = None
             # GE answers, but it may not be able to reach the AC.
-            return {"connection": "connected" if self.ac.is_online else "offline"}
+            return {"connection": "connected"} if self.ac.is_online else AC_OFFLINE
         if self.no_appliance:
             return {"connection": "offline", "reason": "noAppliance"}
         if self.lost_at is None:
             self.lost_at = time.monotonic()
-        lost = time.monotonic() - self.lost_at >= OFFLINE_SECONDS
-        return {"connection": "offline" if lost else "connecting"}
+        if time.monotonic() - self.lost_at < OFFLINE_SECONDS:
+            return {"connection": "connecting"}
+        return AC_OFFLINE if self.ac_offline else {"connection": "offline"}
 
 
 def read_account(details: Any) -> Account:
@@ -473,8 +522,14 @@ def read_account(details: Any) -> Account:
     return Account(email.strip(), region, password)
 
 
+def failure(error: Exception) -> dict[str, Any]:
+    """Return what the app is told about a command that failed, without the "id"."""
+    code = next((code for kind, code in ERROR_CODES if isinstance(error, kind)), "other")
+    return {"ok": False, "code": code, "error": describe(error)}
+
+
 def describe(error: Exception) -> str:
-    """Return a short text for an error, to show or log."""
+    """Return a short text for an error, for the log."""
     # GE sometimes answers with a whole web page, so cut it off.
     return (str(error) or type(error).__name__)[:200]
 
@@ -506,7 +561,7 @@ async def serve(send: Callable[[dict[str, Any]], None]) -> None:
             try:
                 line = await reader.readline()
             except ValueError:  # Longer than MAX_LINE_BYTES.
-                send({"id": None, "ok": False, "error": "That command is too long"})
+                send({"id": None} | failure(CommandError("That command is too long")))
                 continue
             if not line:  # Closed. An empty line would still have its line break.
                 if running.done():
@@ -518,7 +573,7 @@ async def serve(send: Callable[[dict[str, Any]], None]) -> None:
                 command = json.loads(line)
             except (ValueError, RecursionError):
                 # Don't repeat the line in the error: it could hold a password.
-                send({"id": None, "ok": False, "error": "That isn't valid JSON"})
+                send({"id": None} | failure(CommandError("That isn't valid JSON")))
                 continue
             # Don't wait for it: a login needs the next command, the code, to finish.
             task = asyncio.create_task(service.handle(command))

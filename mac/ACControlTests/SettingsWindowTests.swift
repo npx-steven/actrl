@@ -23,6 +23,25 @@ extension OnScreenTests { @Suite struct SettingsWindowTests {
             .write(to: URL(filePath: folder).appending(path: "settings-\(name).png"))
     }
 
+    /// What the "Log In…" button in the popover does, also when Settings was never open.
+    @Test func theLoginOpensTogetherWithTheWindow() async {
+        let client = SimulatedClient(.loginExpired), settings = freshSettings()
+        let model = AppModel(client: client, settings: settings)
+        let controller = SettingsWindow(settings: settings, content: SettingsView(
+            model: model, loginItem: LoginItem(service: SimulatedLoginItem()),
+            shortcut: ShortcutRecorder(store: settings.store) { _ in NSObject() },
+            notifier: Notifier(model: model, center: Center())
+        )) {}
+        defer { controller.window.close() }
+        model.start()
+        controller.show(.device)
+        model.login.open(account: model.account)
+        await eventually { controller.window.attachedSheet != nil }
+        #expect(settings.pane == .device && model.login.email == "name@example.com")
+        model.login.cancel()
+        await eventually { controller.window.attachedSheet == nil }
+    }
+
     @Test func fitsEachPane() async throws {
         let client = SimulatedClient(.filter)
         client.answerTime = .milliseconds(300)
@@ -68,6 +87,10 @@ extension OnScreenTests { @Suite struct SettingsWindowTests {
         loginItem.refresh()
         await wait(300)
         try save(window, "general-blocked")
+        service.refuses = true
+        loginItem.isOn = false
+        await wait(300)
+        try save(window, "general-login-item-refused")
 
         settings.pane = .device
         await wait(500)
@@ -80,6 +103,15 @@ extension OnScreenTests { @Suite struct SettingsWindowTests {
         await wait(450)
         try save(window, "device-reconnecting")
         await eventually { model.connection == .connected }
+        for (name, connection) in [("ac-offline", Connection.acOffline), ("offline", .offline), ("stopped", .stopped)] {
+            client.connect(connection)
+            await wait(300)
+            try save(window, "device-\(name)")
+        }
+        client.connect(.loggedOut)
+        await wait(300)
+        try save(window, "device-login-expired")
+        client.connect(.connected)
         settings.rename(try #require(model.device), to: "Bedroom")
         model.logOut()
         await eventually { model.connection == .loggedOut }
@@ -91,11 +123,23 @@ extension OnScreenTests { @Suite struct SettingsWindowTests {
         let sheet = try #require(window.attachedSheet)
         try save(sheet, "login")
         model.login.email = "me@example.com"
+        model.login.password = "wrong"
+        model.login.next()
+        await eventually { model.login.error != nil }
+        await wait(300)
+        try save(sheet, "login-refused")
+        #expect(sheet.firstResponder is NSText, "the keyboard is back in a field")
         model.login.password = "right"
         model.login.next()
         await eventually { model.login.step == .code }
         await wait(300)
         try save(sheet, "code")
+        model.login.code = "000000"
+        model.login.next()
+        await eventually { model.login.error != nil && !model.login.isWorking }
+        await wait(300)
+        try save(sheet, "code-wrong")
+        #expect(sheet.firstResponder is NSText)
         model.login.cancel()
         await eventually { window.attachedSheet == nil }
         #expect(settings.pane == .device)

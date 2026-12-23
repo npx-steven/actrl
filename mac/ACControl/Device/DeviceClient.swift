@@ -25,12 +25,32 @@ protocol DeviceClient: AnyObject {
 }
 
 /// Why a command failed.
-struct DeviceError: LocalizedError, Equatable {
-    /// The reason, written for the user.
-    var message: String
-    // `localizedDescription` uses this one.
-    var errorDescription: String? { message }
+///
+/// `Problem.swift` has the words for the user.
+struct DeviceError: Error, Equatable {
+    /// The kinds of errors that the app tells apart.
+    ///
+    /// The names are the codes in the helper's messages. `src/ge_ac/service.py` lists them too.
+    ///
+    /// - `noAnswer`: The AC didn't confirm the change in time.
+    /// - `acOffline`: GE can't reach the AC.
+    /// - `refused`: GE didn't accept the change.
+    /// - `unreachable`: GE can't be reached.
+    /// - `loginRefused`: GE didn't accept the email or password.
+    /// - `wrongCode`: GE didn't accept the verification code.
+    /// - `codeNotSent`: GE wants a code but couldn't send one.
+    /// - `termsRequired`: The user has to accept new terms at GE first.
+    /// - `keychain`: macOS didn't let the helper save the login.
+    /// - `stopped`: The helper ended before it answered, or isn't running.
+    /// - `other`: Anything else, such as a mistake in the app.
+    enum Reason: String, Sendable {
+        case noAnswer, acOffline, refused, unreachable
+        case loginRefused, wrongCode, codeNotSent, termsRequired, keychain
+        case stopped, other
+    }
 
-    /// The helper ended before it answered, or isn't running.
-    static let helperStopped = DeviceError(message: "The connection to the AC stopped")
+    /// What kind of error it is.
+    var reason: Reason
+    /// The details, for the log only.
+    var details = ""
 }

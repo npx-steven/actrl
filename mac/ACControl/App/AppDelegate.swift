@@ -41,6 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: SettingsWindow?
     /// The shortcut that opens the popover from any app.
     private var shortcut: ShortcutRecorder?
+    /// Tells the model whether this Mac has a network.
+    private var networkWatch: NetworkWatch?
     /// Tells the user about the AC through Notification Center.
     private var notifier: Notifier?
     /// Whether the popover is open, and how it was opened.
@@ -71,7 +73,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let model = AppModel(client: parts.client, settings: settings)
         let picture = ACModel(), visit = visit
         let panel = PopoverPanel(content: PopoverView(
-            model: model, picture: picture, visit: visit, onSettings: { [weak self] in self?.openSettings() }
+            model: model, picture: picture, visit: visit,
+            onSettings: { [weak self] in self?.openSettings() }, onLogIn: { [weak self] in self?.openLogin() }
         ))
         let statusItem = StatusItem { [weak self] in self?.togglePopover() }
         let shortcut = ShortcutRecorder(store: settings.store) { [weak self] in self?.togglePopover(byShortcut: true) }
@@ -108,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if !DEBUG
         loginItem.turnOnAtFirstLaunch(settings.store)
         #endif
+        networkWatch = NetworkWatch { [weak model] in model?.networkChanged(isOnline: $0) }
         model.start()
     }
 
@@ -140,6 +144,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openSettings() {
         panel?.hide()
         settingsWindow?.show()
+    }
+
+    /// Closes the popover and opens the login in Settings.
+    private func openLogin() {
+        panel?.hide()
+        settingsWindow?.show(.device)
+        if let model { model.login.open(account: model.account) }
     }
 
     /// Opens the popover, or closes it if it is open.

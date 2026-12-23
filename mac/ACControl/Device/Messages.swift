@@ -141,18 +141,20 @@ struct Changes: Codable, Equatable, Sendable {
 ///
 /// - `connecting`: On the way. A short interruption counts as this too.
 /// - `connected`: The controls work.
-/// - `offline`: The AC, GE or the helper can't be reached.
+/// - `offline`: GE can't be reached.
+/// - `acOffline`: GE answers, but it can't reach the AC.
+/// - `stopped`: The helper doesn't run.
 /// - `noAppliance`: The account has no air conditioner.
 /// - `loggedOut`: Nobody is logged in, or GE no longer accepts the saved login.
 enum Connection: Equatable, Sendable {
-    case connecting, connected, offline, noAppliance, loggedOut
+    case connecting, connected, offline, acOffline, stopped, noAppliance, loggedOut
 
     /// The connection in words.
     var text: String {
         switch self {
         case .connecting: "Reconnecting…"
         case .connected: "Connected"
-        case .offline: "Offline"
+        case .offline, .acOffline, .stopped: "Offline"
         case .noAppliance: "No air conditioner found"
         case .loggedOut: "Logged out"
         }
@@ -238,14 +240,14 @@ enum HelperMessage: Decodable, Equatable, Sendable {
     /// The answer to the command with this number.
     ///
     /// The error is nil if it worked.
-    case reply(id: Int?, error: String?)
+    case reply(id: Int?, error: DeviceError?)
 
     /// An update.
     case event(DeviceEvent)
 
     /// The names in the helper's messages.
     private enum Key: String, CodingKey {
-        case id, ok, error, capabilities, state, connection, reason, account, needsCode
+        case id, ok, code, error, capabilities, state, connection, reason, account, needsCode
     }
 
     /// Finds out what kind of message this is, and reads it.
@@ -256,10 +258,15 @@ enum HelperMessage: Decodable, Equatable, Sendable {
         let values = try decoder.container(keyedBy: Key.self)
         // Only an answer has "ok".
         if let ok = try values.decodeIfPresent(Bool.self, forKey: .ok) {
-            let error = try values.decodeIfPresent(String.self, forKey: .error)
+            // A code that this version doesn't know is no reason to lose the answer.
+            let code = try values.decodeIfPresent(String.self, forKey: .code)
+            let error = DeviceError(
+                reason: code.flatMap(DeviceError.Reason.init) ?? .other,
+                details: try values.decodeIfPresent(String.self, forKey: .error) ?? ""
+            )
             self = .reply(
                 id: try values.decodeIfPresent(Int.self, forKey: .id),
-                error: ok ? nil : error ?? "The change failed"
+                error: ok ? nil : error
             )
         } else if values.contains(.capabilities) {
             self = .event(.capabilities(try values.decode(Capabilities.self, forKey: .capabilities)))
@@ -272,7 +279,11 @@ enum HelperMessage: Decodable, Equatable, Sendable {
             case "loggedOut": self = .event(.connection(.loggedOut))
             default:
                 let reason = try values.decodeIfPresent(String.self, forKey: .reason)
-                self = .event(.connection(reason == "noAppliance" ? .noAppliance : .offline))
+                self = switch reason {
+                case "acOffline": .event(.connection(.acOffline))
+                case "noAppliance": .event(.connection(.noAppliance))
+                default: .event(.connection(.offline))
+                }
             }
         } else if values.contains(.account) {
             self = .event(.account(try values.decodeIfPresent(Account.self, forKey: .account)))

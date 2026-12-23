@@ -18,7 +18,7 @@ struct DevicePane: View {
             SettingsSection(title: "Account") {
                 SettingsRow(
                     label: "SmartHQ account",
-                    detail: model.isLoggedIn ? "Signed in as \(model.account?.email ?? "")" : "Not signed in",
+                    detail: accountText,
                     leading: { avatar }
                 ) {
                     Button(model.isLoggedIn ? "Log Out…" : "Log In…") {
@@ -70,9 +70,17 @@ struct DevicePane: View {
                         .fill(dot)
                         .frame(width: 7, height: 7)
                         .animation(Theme.Motion.statusDot, value: dot)
-                    Text(model.connection.text).font(Theme.Fonts.rowDetail).foregroundStyle(Theme.Colors.textSecondary)
+                    Text(problem?.title ?? model.connection.text)
+                        .font(Theme.Fonts.rowDetail)
+                        .foregroundStyle(Theme.Colors.textSecondary)
                 }
                 .padding(.top, 4)
+                if let problem {
+                    Text(problem.advice)
+                        .font(Theme.Fonts.rowDetail)
+                        .foregroundStyle(Theme.Colors.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .accessibilityElement(children: .combine)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -94,12 +102,25 @@ struct DevicePane: View {
         .surface(Theme.Colors.raised, border: Theme.Colors.borderSubtle, radius: Theme.Radius.settingsCard)
     }
 
+    /// Why the AC can't be reached, or nil.
+    ///
+    /// Being logged out isn't shown here, because the account below says it.
+    private var problem: Problem? { model.connection == .loggedOut ? nil : model.connectionProblem }
+
+    /// Who is logged in.
+    private var accountText: String {
+        if model.isLoggedIn { return "Signed in as \(model.account?.email ?? "")" }
+        // GE ended the login, not the user.
+        if model.account != nil, let problem = model.connectionProblem { return "\(problem.advice) Log in again." }
+        return "Not signed in"
+    }
+
     /// The color of the dot beside the connection.
     private var dot: Color {
         switch model.connection {
         case .connected: Theme.Colors.connected
         case .connecting: Theme.Colors.busy
-        case .offline, .noAppliance, .loggedOut: Theme.Colors.offline
+        case .offline, .acOffline, .stopped, .noAppliance, .loggedOut: Theme.Colors.offline
         }
     }
 

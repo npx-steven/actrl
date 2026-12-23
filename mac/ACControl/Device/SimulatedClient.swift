@@ -15,10 +15,13 @@ final class SimulatedClient: DeviceClient {
     /// - `filter`: Can say that its filter is due.
     /// - `window`, `wall`: Another kind of AC, so another picture.
     /// - `portable`: Like the real AC this app was made for: Cool, Dry and Fan, and no features.
-    /// - `offline`, `connecting`, `loggedOut`, `noAppliance`: The connection stays in this state.
+    /// - `offline`, `acOffline`, `stopped`, `connecting`, `loggedOut`, `noAppliance`: The connection
+    ///   stays in this state.
+    /// - `loginExpired`: Someone is logged in, but GE no longer accepts it.
+    /// - `refusing`: No change works.
     enum Preset: String, CaseIterable {
         case full, limited, noFans, noFeatures, coolOnly, noRoom, filter, window, wall, portable
-        case offline, connecting, loggedOut, noAppliance
+        case offline, acOffline, stopped, connecting, loggedOut, noAppliance, loginExpired, refusing
     }
 
     var onEvent: ((DeviceEvent) -> Void)?
@@ -27,7 +30,7 @@ final class SimulatedClient: DeviceClient {
     /// How long each command takes.
     var answerTime = Duration.seconds(1)
     /// Why the next commands fail, or nil if they work.
-    var refusal: String?
+    var refusal: DeviceError.Reason?
 
     /// What this AC can do.
     private(set) var capabilities: Capabilities
@@ -77,6 +80,10 @@ final class SimulatedClient: DeviceClient {
             capabilities.modes = [.cool, .dry, .fan]
             capabilities.features = []
         case .offline: connection = .offline
+        case .acOffline: connection = .acOffline
+        case .stopped: connection = .stopped
+        case .loginExpired: connection = .loggedOut
+        case .refusing: refusal = .noAnswer
         case .connecting: connection = .connecting
         case .loggedOut:
             connection = .loggedOut
@@ -87,7 +94,7 @@ final class SimulatedClient: DeviceClient {
 
     func start() {
         onEvent?(.account(account))
-        if connection == .connected || connection == .offline {
+        if [.connected, .offline, .acOffline, .stopped].contains(connection) {
             onEvent?(.capabilities(capabilities))
             onEvent?(.state(state))
         }
@@ -102,7 +109,7 @@ final class SimulatedClient: DeviceClient {
         let work = Task { [last, refusal] in
             _ = await last?.result
             try await Task.sleep(for: answerTime)
-            if let refusal { throw DeviceError(message: refusal) }
+            if let refusal { throw DeviceError(reason: refusal) }
             try await run(command)
         }
         // A login waits for its code, which is another command
@@ -128,7 +135,7 @@ final class SimulatedClient: DeviceClient {
             onEvent?(.account(nil))
             connect(.loggedOut)
         case .login(let email, let password, let region):
-            if password == "wrong" { throw DeviceError(message: "The email or password is wrong") }
+            if password == "wrong" { throw DeviceError(reason: .loginRefused) }
             let (stream, continuation) = AsyncStream.makeStream(of: String.self)
             codes = continuation
             onEvent?(.needsCode)
@@ -140,12 +147,12 @@ final class SimulatedClient: DeviceClient {
                 connect(.connected)
                 return
             }
-            throw DeviceError(message: "Login cancelled")
+            throw DeviceError(reason: .other)
         case .loginCode(let code):
             codes?.yield(code)
             if code == "000000" {
                 onEvent?(.needsCode)
-                throw DeviceError(message: "That code is wrong")
+                throw DeviceError(reason: .wrongCode)
             }
         case .cancelLogin: codes?.finish()
         }

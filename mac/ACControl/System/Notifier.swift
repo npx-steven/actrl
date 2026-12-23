@@ -113,18 +113,19 @@ final class Notifier {
             wasConnected = false
             outage?.cancel()
             outage = nil
-        case .offline where wasConnected && outage == nil:
+        case .offline, .acOffline, .stopped:
+            guard wasConnected, outage == nil else { break }
             // Once per outage, and not for a short one
             outage = Task { [weak self, outageDelay] in
                 try? await Task.sleep(for: outageDelay)
                 guard !Task.isCancelled, let self else { return }
                 wasConnected = false
                 outage = nil
-                if model.connection == .offline, model.settings.notifiesConnection {
-                    await notify("Connection lost", "Your Mac can’t reach \(model.deviceName).")
+                if let problem = model.connectionProblem, model.settings.notifiesConnection {
+                    await notify("Connection lost", "Your Mac can’t reach \(model.deviceName). \(problem.advice)")
                 }
             }
-        case .connecting, .offline, .noAppliance: break
+        case .connecting, .noAppliance: break
         }
     }
 
@@ -148,7 +149,7 @@ final class Notifier {
     /// there is nothing to tell.
     private func checkRoom() {
         // Not while a change is on its way.
-        guard model.status == .connected, let room = model.state.roomTemperature else { return }
+        guard model.status == .connected || model.status == .failed, let room = model.state.roomTemperature else { return }
         guard model.isOn, !model.isTargetLocked, let mode = model.state.mode, let target = model.state.target
         else {
             goal = nil
