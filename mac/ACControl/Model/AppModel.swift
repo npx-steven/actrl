@@ -12,7 +12,7 @@ final class AppModel {
     ///
     /// - `connected`: All is well.
     /// - `syncing`: A change is on its way to the AC.
-    /// - `failed`: The AC refused a change a moment ago.
+    /// - `failed`: The last change didn't work. See ``AppModel/problem``.
     /// - `connecting`, `offline`, `loggedOut`: The controls don't work now.
     enum Status: Equatable {
         case connected, syncing, failed, connecting, offline, loggedOut
@@ -54,14 +54,24 @@ final class AppModel {
     private var sending: [(id: Int, changes: Changes)] = []
     /// The set temperature in °F that shows already but isn't sent yet.
     private var chosenTarget: Int?
-    /// Whether a change failed a moment ago.
-    private var showsFailure = false
+    /// The changes that didn't work, until the user tries again, closes the message or goes on.
+    private var failure: Failure?
+    /// Whether this Mac has a network.
+    private var isMacOnline = true
+
+    /// Changes that didn't work.
+    private struct Failure {
+        /// What the user wanted.
+        var changes: Changes
+        /// What to tell about it.
+        var problem: Problem
+    }
 
     /// The way to the AC.
     @ObservationIgnored private let client: any DeviceClient
     /// How long the temperature must stay the same before it is sent.
     @ObservationIgnored private let targetDelay: Duration
-    /// How long the popover says that a change failed.
+    /// How long the popover says that a change failed, unless the user closes the message.
     @ObservationIgnored private let failureTime: Duration
     /// The number for the last change, to find it again in ``sending``.
     @ObservationIgnored private var nextID = 0
@@ -80,10 +90,11 @@ final class AppModel {
     ///   - client: The way to the AC.
     ///   - settings: The app's own choices.
     ///   - targetDelay: How long the temperature must stay the same before it is sent.
-    ///   - failureTime: How long the popover says that a change failed.
+    ///   - failureTime: How long the popover says that a change failed. Long enough to read it at
+    ///     leisure, but not so long that it is about yesterday.
     init(
         client: any DeviceClient, settings: AppSettings,
-        targetDelay: Duration = .milliseconds(300), failureTime: Duration = .seconds(3)
+        targetDelay: Duration = .milliseconds(300), failureTime: Duration = .seconds(600)
     ) {
         self.client = client
         self.settings = settings
@@ -123,13 +134,21 @@ final class AppModel {
     var status: Status {
         switch connection {
         case .connecting: .connecting
-        case .offline, .noAppliance: .offline
+        case .offline, .acOffline, .stopped, .noAppliance: .offline
         case .loggedOut: .loggedOut
         case .connected where capabilities == nil: .connecting
         case .connected:
-            if !sending.isEmpty || chosenTarget != nil { .syncing } else if showsFailure { .failed } else { .connected }
+            if !sending.isEmpty || chosenTarget != nil { .syncing } else if failure != nil { .failed } else { .connected }
         }
     }
+
+    /// What is wrong now, or nil if all is well.
+    ///
+    /// Without a connection nothing else matters, so that comes first.
+    var problem: Problem? { connectionProblem ?? failure?.problem }
+
+    /// Why the AC can't be controlled now, or nil if it can or the app is still trying.
+    var connectionProblem: Problem? { Problem(connection, account: account, isMacOnline: isMacOnline) }
 
     /// Whether the set temperature does nothing, as in Dry and Fan.
     var isTargetLocked: Bool { state.mode.map { !$0.usesTarget } ?? false }
@@ -166,7 +185,7 @@ final class AppModel {
     ///
     /// It includes a number even when the user chose to see only the icon.
     var spokenMenuBarStatus: String {
-        guard isReachable else { return statusText }
+        guard isReachable else { return connectionProblem?.title ?? statusText }
         let display = settings.menuBarDisplay == .iconOnly ? .auto : settings.menuBarDisplay
         let power = isOn ? "on" : "off"
         return temperature(for: display).map { "\($0) \(settings.unit.spokenName), \(power)" } ?? power
@@ -216,7 +235,37 @@ final class AppModel {
     /// Connects again.
     ///
     /// The result shows in ``connection``, so an error needs no other message.
-    func reconnect() { Task { try? await client.send(.reconnect) } }
+    func reconnect() {
+        // A helper that stopped can't take the command, but it connects when it starts.
+        if connection == .stopped { return client.start() }
+        Task { try? await client.send(.reconnect) }
+    }
+
+    /// Tries again what didn't work: connecting, or else the last change.
+    func tryAgain() {
+        if connectionProblem != nil {
+            reconnect()
+        } else if let failure {
+            change(failure.changes)
+        }
+    }
+
+    /// Stops saying that a change failed.
+    func closeFailure() {
+        failureTask?.cancel()
+        failure = nil
+    }
+
+    /// Takes note of this Mac's network, and connects as soon as it is back.
+    ///
+    /// The helper would try again too, but only after a while.
+    ///
+    /// - Parameter isOnline: Whether this Mac has a network now.
+    func networkChanged(isOnline: Bool) {
+        let isBack = isOnline && !isMacOnline
+        isMacOnline = isOnline
+        if isBack, connection == .offline || connection == .connecting { reconnect() }
+    }
 
     /// Forgets the SmartHQ account.
     ///
@@ -322,6 +371,7 @@ final class AppModel {
     ///
     /// - Parameter changes: What to change.
     private func send(_ changes: Changes) {
+        closeFailure()  // The user goes on, so the old message is in the way.
         nextID += 1
         let id = nextID
         sending.append((id, changes))
@@ -329,19 +379,30 @@ final class AppModel {
             do {
                 try await client.send(.set(changes))
             } catch {
-                showFailure()
+                showFailure(changes, (error as? DeviceError)?.reason ?? .other)
             }
             sending.removeAll { $0.id == id }
         }
     }
 
-    /// Says for a moment that a change failed.
-    private func showFailure() {
-        showsFailure = true
+    /// Says that a change failed.
+    ///
+    /// If another one failed just before, the message is about both.
+    ///
+    /// - Parameters:
+    ///   - changes: What the user wanted.
+    ///   - reason: Why it failed.
+    private func showFailure(_ changes: Changes, _ reason: DeviceError.Reason) {
+        let changes = failure?.changes.merging(changes) ?? changes
+        // The AC may have done it after all, just too late for the helper.
+        guard !reported.has(changes) else { return closeFailure() }
+        failure = Failure(changes: changes, problem: Problem(
+            changes, failedBecause: reason, unit: settings.unit, isMacOnline: isMacOnline
+        ))
         failureTask?.cancel()
         failureTask = Task { [weak self, failureTime] in
             try? await Task.sleep(for: failureTime)
-            if !Task.isCancelled { self?.showsFailure = false }
+            if !Task.isCancelled { self?.failure = nil }
         }
     }
 
@@ -357,6 +418,7 @@ final class AppModel {
             // Another mode won, for example from the remote control.
             if new.mode != pickedMode, sending.isEmpty { pickedMode = nil }
             reported = new
+            if let failure, new.has(failure.changes) { closeFailure() }
         case .connection(let new):
             connection = new
             // A temperature that wasn't sent must not surprise anyone later.
@@ -364,6 +426,7 @@ final class AppModel {
             if new == .loggedOut {
                 capabilities = nil
                 reported = ACState()
+                closeFailure()
             }
         case .account(let new): account = new
         case .needsCode: login.codeNeeded()
@@ -385,6 +448,16 @@ extension ACState {
         }
     }
 
+    /// Whether these changes would make no difference.
+    ///
+    /// - Parameter changes: The values to compare. Nil ones don't count.
+    /// - Returns: True if this state has them all.
+    func has(_ changes: Changes) -> Bool {
+        var changed = self
+        changed.apply(changes)
+        return changed == self
+    }
+
     /// Puts changes on top of this state.
     ///
     /// - Parameter changes: The new values. Nil ones change nothing.
@@ -395,5 +468,18 @@ extension ACState {
         target = changes.target ?? target
         sleep = changes.sleep ?? sleep
         swing = changes.swing ?? swing
+    }
+}
+
+private extension Changes {
+    /// Combines two changes.
+    ///
+    /// - Parameter newer: The later one, which wins where both have a value.
+    /// - Returns: Both in one.
+    func merging(_ newer: Changes) -> Changes {
+        Changes(
+            on: newer.on ?? on, mode: newer.mode ?? mode, fan: newer.fan ?? fan,
+            target: newer.target ?? target, sleep: newer.sleep ?? sleep, swing: newer.swing ?? swing
+        )
     }
 }

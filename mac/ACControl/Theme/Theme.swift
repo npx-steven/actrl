@@ -124,6 +124,10 @@ enum Theme {
         static let status = Font.system(size: 12)
         /// The help tag.
         static let helpTag = Font.system(size: smallSize, weight: .medium)
+        /// What is wrong, at the top of its card.
+        static let problemTitle = Font.system(size: 13, weight: .semibold)
+        /// The icon beside it.
+        static let problemIcon = Font.system(size: 15, weight: .medium)
         /// Buttons in Settings.
         static let button = Font.system(size: labelSize, weight: .medium)
         /// The name of a row in Settings.
@@ -273,6 +277,8 @@ enum Theme {
         static let pane = easeOut(0.18)
         /// The status dot in Settings changing color.
         static let statusDot = ease(0.2)
+        /// The card about a problem appears or goes away.
+        static let problem = ease(0.2)
 
         /// How long the pointer rests on a dimmed button before its help tag shows.
         static let helpTagDelay = Duration.milliseconds(500)

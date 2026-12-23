@@ -9,9 +9,9 @@ final class PopoverVisit {
     var isByShortcut = false
 }
 
-/// Decides which connection changes VoiceOver says.
+/// Notices when the AC is back, for VoiceOver to say.
 ///
-/// Only losing the AC and getting it back are worth interrupting for.
+/// Losing it isn't said here, because that is a ``Problem``, which is said with its advice.
 struct ConnectionNews {
     /// Whether the AC was lost and hasn't come back.
     private var isAway = false
@@ -26,9 +26,9 @@ struct ConnectionNews {
         case .connected:
             defer { isAway = false }
             return isAway ? connection.text : nil
-        case .offline, .noAppliance, .loggedOut:
+        case .offline, .acOffline, .stopped, .noAppliance, .loggedOut:
             isAway = true
-            return connection.text
+            return nil
         }
     }
 }

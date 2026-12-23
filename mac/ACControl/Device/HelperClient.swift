@@ -88,7 +88,7 @@ final class HelperClient: DeviceClient {
     ///
     /// Does nothing if it is running.
     ///
-    /// If the helper can't start, the app shows "Offline" and this tries again later.
+    /// If the helper can't start, the app says so and this tries again later.
     func start() {
         guard process == nil else { return }
         restart?.cancel()
@@ -118,7 +118,7 @@ final class HelperClient: DeviceClient {
         } catch {
             log.error("The helper didn't start: \(error.localizedDescription)")
             messages.fileHandleForReading.readabilityHandler = nil
-            helperEnded()
+            helperEnded(didStart: false)
         }
     }
 
@@ -138,9 +138,9 @@ final class HelperClient: DeviceClient {
     /// Sends a command to the helper and waits for its answer.
     ///
     /// - Parameter command: What to do.
-    /// - Throws: ``DeviceError`` with the helper's reason, or ``DeviceError/helperStopped``.
+    /// - Throws: ``DeviceError`` with the helper's reason, or with `stopped` if it doesn't run.
     func send(_ command: Command) async throws {
-        guard let input else { throw DeviceError.helperStopped }
+        guard let input else { throw DeviceError(reason: .stopped) }
         let id = nextID
         nextID += 1
         let line = try JSONEncoder().encode(Message(id: id, command: command)) + Data("\n".utf8)
@@ -149,7 +149,7 @@ final class HelperClient: DeviceClient {
             do {
                 try input.write(contentsOf: line)
             } catch {
-                waiting.removeValue(forKey: id)?.resume(throwing: DeviceError.helperStopped)
+                waiting.removeValue(forKey: id)?.resume(throwing: DeviceError(reason: .stopped))
             }
         }
     }
@@ -200,26 +200,32 @@ final class HelperClient: DeviceClient {
     /// - Parameters:
     ///   - id: The command's number.
     ///   - error: Why it failed, or nil if it worked.
-    private func finish(_ id: Int?, _ error: String?) {
+    private func finish(_ id: Int?, _ error: DeviceError?) {
+        if let error { log.error("A command failed: \(error.reason.rawValue), \(error.details)") }
         guard let id, let continuation = waiting.removeValue(forKey: id) else { return }
         if let error {
-            continuation.resume(throwing: DeviceError(message: error))
+            continuation.resume(throwing: error)
         } else {
             continuation.resume()
         }
     }
 
-    /// Shows "Offline" and starts the helper again after a while.
+    /// Tells the app and starts the helper again after a while.
+    ///
+    /// The user only hears of it if starting again doesn't help, because that usually takes just a
+    /// second.
     ///
     /// The wait grows with every failure in a row, so a helper that can't run doesn't keep the Mac
     /// busy. After a minute of running well, the count starts over.
-    private func helperEnded() {
+    ///
+    /// - Parameter didStart: False if macOS couldn't even start it.
+    private func helperEnded(didStart: Bool = true) {
         process = nil
         input = nil
         failWaiting()
-        onEvent?(.connection(.offline))
-
         if ContinuousClock.now - startedAt > .seconds(60) { failures = 0 }
+        onEvent?(.connection(didStart && failures < 2 ? .connecting : .stopped))
+
         let delay = retryDelays[min(failures, retryDelays.count - 1)]
         failures += 1
         restart = Task { [weak self] in
@@ -233,6 +239,6 @@ final class HelperClient: DeviceClient {
     private func failWaiting() {
         let stopped = waiting.values
         waiting = [:]
-        for continuation in stopped { continuation.resume(throwing: DeviceError.helperStopped) }
+        for continuation in stopped { continuation.resume(throwing: DeviceError(reason: .stopped)) }
     }
 }

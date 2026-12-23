@@ -66,6 +66,53 @@ extension OnScreenTests { @Suite struct PopoverPanelTests {
         }
     }
 
+    /// The card lies over the 3D view, which must not take its clicks.
+    @Test(arguments: [false, true])
+    func theCardTakesItsClicks(uses3D: Bool) async throws {
+        let client = SimulatedClient(.portable)
+        client.answerTime = .milliseconds(20)
+        let model = makeModel(client), picture = ACModel(uses3D: uses3D), item = StatusItem {}
+        let panel = PopoverPanel(content: PopoverView(model: model, picture: picture))
+        panel.onOpenChange = { picture.setOpen($0) }
+        model.start()
+        await wait(100)
+        panel.toggle(under: item.button)
+        defer { panel.hide() }
+        await wait(uses3D ? 1500 : 300)
+        let size = panel.frame.size
+
+        func press(_ x: Double, _ y: Double) async throws {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                panel.sendEvent(try #require(NSEvent.mouseEvent(
+                    with: type, location: NSPoint(x: x, y: panel.frame.height - y), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                )))
+                await wait(30)
+            }
+        }
+
+        client.refusal = .noAnswer
+        model.pick(.dry)
+        await eventually { model.problem != nil }
+        await wait(400)
+        #expect(panel.frame.size == size, "nothing moves")
+        if let folder = ProcessInfo.processInfo.environment["SNAPSHOTS"] {
+            try self.picture(of: panel.contentView!).write(to: URL(filePath: folder).appending(path: "panel-3d-\(uses3D).png"))
+        }
+        client.refusal = nil
+        try await press(100, 302)  // Try Again
+        await eventually { model.status == .connected && model.state.mode == .dry }
+        #expect(client.commands.count == 2)
+
+        client.refusal = .noAnswer
+        model.pick(.cool)
+        await eventually { model.problem != nil }
+        await wait(400)
+        try await press(300, 240)  // ×
+        #expect(model.problem == nil && client.commands.count == 3)
+    }
+
     @Test func mousePressesReachTheControls() async throws {
         let client = SimulatedClient(.portable)
         client.answerTime = .milliseconds(20)

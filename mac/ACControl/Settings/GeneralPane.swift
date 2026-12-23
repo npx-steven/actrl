@@ -17,9 +17,17 @@ struct GeneralPane: View {
     var body: some View {
         VStack(spacing: Theme.Space.settings) {
             SettingsSection(title: "Startup") {
-                SettingsRow(label: "Open at login", detail: "Starts AC Control when you log in to your Mac. On by default.") {
+                SettingsRow(
+                    label: "Open at login",
+                    detail: loginItem.didFail
+                        ? "Your Mac didn’t allow this change. Make it in System Settings, under Login Items."
+                        : "Starts AC Control when you log in to your Mac. On by default."
+                ) {
                     HStack(spacing: 10) {
-                        if loginItem.needsApproval {
+                        if loginItem.didFail {
+                            Button("Open Login Items…", action: loginItem.openSystemSettings)
+                                .buttonStyle(SettingsButtonStyle())
+                        } else if loginItem.needsApproval {
                             Button("Approve in System Settings…", action: loginItem.openSystemSettings)
                                 .buttonStyle(SettingsButtonStyle())
                         }

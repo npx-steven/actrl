@@ -100,6 +100,50 @@ extension OnScreenTests { @Suite struct KeyboardTests {
         #expect(model.state.fan == model.capabilities?.fanSpeeds[1])
     }
 
+    /// The power button does nothing then, so the keyboard goes to the button that helps.
+    @Test func withoutAConnectionTheKeyboardIsOnTheSolution() async {
+        let popover = Popover(), model = popover.model
+        popover.client.connect(.acOffline)
+        await popover.open(byShortcut: true)
+        defer { popover.panel.hide() }
+        await press(kVK_Space, " ", in: popover.panel)
+        await eventually { model.connection == .connected }
+        #expect(popover.client.commands == [.reconnect])
+        await wait(300)
+        await press(kVK_Space, " ", in: popover.panel)
+        #expect(!model.isOn, "the keyboard moved on to the power button")
+    }
+
+    @Test func aFailureCanBeClosedWithTheKeyboard() async {
+        let popover = Popover(), model = popover.model, panel = popover.panel
+        await popover.open(byShortcut: true)
+        defer { panel.hide() }
+        popover.client.refusal = .noAnswer
+        await press(kVK_Space, " ", in: panel)
+        await eventually { model.problem != nil }
+        await wait(300)
+        #expect(model.isOn, "the AC is still on")
+        await press(kVK_Tab, "\t", in: panel)  // ×
+        await press(kVK_Return, "\r", in: panel)
+        #expect(model.problem == nil && popover.client.commands.count == 1)
+    }
+
+    @Test func aFailureCanBeTriedAgainWithTheKeyboard() async {
+        let popover = Popover(), model = popover.model, panel = popover.panel
+        await popover.open(byShortcut: true)
+        defer { panel.hide() }
+        popover.client.refusal = .noAnswer
+        await press(kVK_Space, " ", in: panel)
+        await eventually { model.problem != nil }
+        await wait(300)
+        popover.client.refusal = nil
+        await press(kVK_Tab, "\t", in: panel)  // ×
+        await press(kVK_Tab, "\t", in: panel)  // Try Again
+        await press(kVK_Return, "\r", in: panel)
+        await eventually { model.status == .connected && !model.isOn }
+        #expect(popover.client.commands.count == 2)
+    }
+
     @Test func menuShortcutsWorkInThePopover() async {
         let old = NSApp.mainMenu, target = Target()
         NSApp.mainMenu = MainMenu.make(settings: #selector(Target.open), target: target)
@@ -113,10 +157,10 @@ extension OnScreenTests { @Suite struct KeyboardTests {
 }}
 
 struct ConnectionNewsTests {
-    @Test func onlyLosingAndFindingTheACIsSaid() {
+    @Test func onlyFindingTheACAgainIsSaid() {
         var news = ConnectionNews()
         let said = [Connection.connecting, .connected, .connecting, .connected, .offline, .connecting, .connected, .loggedOut]
             .map { news.text(for: $0) }
-        #expect(said == [nil, nil, nil, nil, "Offline", nil, "Connected", "Logged out"])
+        #expect(said == [nil, nil, nil, nil, nil, nil, "Connected", nil])
     }
 }

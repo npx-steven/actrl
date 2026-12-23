@@ -33,6 +33,10 @@ struct LoginSheet: View {
         .frame(width: 360)
         .onAppear { focus = login.email.isEmpty ? .email : .password }
         .onChange(of: login.step) { if login.step == .code { focus = .code } }
+        // The fields lose the keyboard while they are disabled.
+        .onChange(of: login.isWorking) {
+            if !login.isWorking, login.step != nil { focus = login.step == .code ? .code : .password }
+        }
         .onChange(of: login.error) {
             if let error = login.error { AccessibilityNotification.Announcement(error).post() }
         }

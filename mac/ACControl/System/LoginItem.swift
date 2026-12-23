@@ -30,6 +30,8 @@ extension SMAppService: LoginItemService {}
 final class LoginItem {
     /// What macOS last said.
     private(set) var status: SMAppService.Status
+    /// Whether macOS refused the last change.
+    private(set) var didFail = false
     /// The part of macOS that keeps the setting.
     @ObservationIgnored private let service: any LoginItemService
 
@@ -47,12 +49,14 @@ final class LoginItem {
     var isOn: Bool {
         get { status == .enabled || status == .requiresApproval }
         set {
+            didFail = false
             do {
                 try newValue ? service.register() : service.unregister()
             } catch {
                 Logger(subsystem: "AC Control", category: "login item").error("\(error.localizedDescription)")
+                didFail = true
             }
-            refresh()
+            status = service.status
         }
     }
 
@@ -60,7 +64,10 @@ final class LoginItem {
     var needsApproval: Bool { status == .requiresApproval }
 
     /// Reads the setting again.
-    func refresh() { status = service.status }
+    func refresh() {
+        if status != service.status { didFail = false }  // The user changed it in System Settings.
+        status = service.status
+    }
 
     /// Turns the setting on the first time the app runs.
     ///
@@ -84,12 +91,23 @@ final class SimulatedLoginItem: LoginItemService {
     var status: SMAppService.Status
     /// What the status becomes after turning it on.
     var next = SMAppService.Status.enabled
+    /// Whether it refuses every change.
+    var refuses = false
 
     /// Creates a pretend setting.
     ///
     /// - Parameter status: What it says at first.
     init(_ status: SMAppService.Status = .notRegistered) { self.status = status }
-    func register() throws { status = next }
-    func unregister() throws { status = .notRegistered }
+    func register() throws { try change(to: next) }
+    func unregister() throws { try change(to: .notRegistered) }
+
+    /// Changes the setting, unless it refuses.
+    ///
+    /// - Parameter new: The new status.
+    /// - Throws: An error like the one from macOS.
+    private func change(to new: SMAppService.Status) throws {
+        if refuses { throw CocoaError(.userCancelled) }
+        status = new
+    }
 }
 #endif

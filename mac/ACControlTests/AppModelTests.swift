@@ -19,7 +19,7 @@ struct AppModelTests {
         client.answerTime = .milliseconds(40)
         let model = AppModel(
             client: client, settings: settings,
-            targetDelay: .milliseconds(30), failureTime: .milliseconds(80)
+            targetDelay: .milliseconds(30), failureTime: .milliseconds(300)
         )
         model.start()
         return (client, model)
@@ -37,12 +37,68 @@ struct AppModelTests {
     }
 
     @Test func aRefusedChangeGoesBackAndSaysSo() async {
-        client.refusal = "No"
+        client.refusal = .refused
         model.pick(.high)
         #expect(model.state.fan == .high)
         await eventually { model.status == .failed }
         #expect(model.state.fan == .auto)
+        #expect(model.problem?.title == "Couldn’t set the fan to High")
+        #expect(model.problem?.advice.contains("SmartHQ didn’t accept") == true)
+        #expect(model.isReachable, "the controls keep working")
         await eventually { model.status == .connected }
+        #expect(model.problem == nil, "it doesn't stay forever")
+    }
+
+    @Test func tryingAgainSendsTheSameChange() async {
+        client.report { $0.on = false }
+        client.refusal = .noAnswer
+        model.pick(.dry)
+        await eventually { model.problem != nil }
+        #expect(!model.isOn)
+        client.refusal = nil
+        model.tryAgain()
+        #expect(model.problem == nil && model.status == .syncing)
+        await eventually { model.status == .connected }
+        #expect(client.commands == Array(repeating: .set(Changes(on: true, mode: .dry)), count: 2))
+        #expect(model.isOn && model.state.mode == .dry)
+    }
+
+    @Test func twoFailuresMakeOneMessage() async {
+        client.refusal = .noAnswer
+        model.pick(.dry)
+        model.pick(.low)
+        await eventually { client.commands.count == 2 && model.status == .failed }
+        #expect(model.problem?.title == "Couldn’t update the AC")
+        client.refusal = nil
+        model.tryAgain()
+        await eventually { model.status == .connected }
+        #expect(model.state.mode == .dry && model.state.fan == .low)
+    }
+
+    @Test func aFailureCanBeClosedOrLeftBehind() async {
+        client.refusal = .noAnswer
+        model.pick(.dry)
+        await eventually { model.problem?.canBeClosed == true }
+        model.closeFailure()
+        #expect(model.problem == nil && model.status == .connected)
+
+        model.pick(.dry)
+        await eventually { model.problem != nil }
+        client.refusal = nil
+        model.pick(.low)
+        #expect(model.problem == nil, "the user went on")
+        await eventually { model.status == .connected }
+        #expect(model.state.mode == .cool && model.state.fan == .low)
+    }
+
+    @Test func aLateAnswerSolvesTheFailure() async {
+        client.refusal = .noAnswer
+        model.pick(.dry)
+        await eventually { model.problem != nil }
+        client.report { $0.roomTemperature = 75 }
+        #expect(model.problem != nil)
+        client.report { $0.mode = .dry }  // It did hear us, just late
+        #expect(model.problem == nil)
     }
 
     @Test func anOlderReportDoesntUndoANewChange() async {
@@ -65,7 +121,7 @@ struct AppModelTests {
     }
 
     @Test func oneRefusalLeavesTheOtherChange() async {
-        client.refusal = "No"
+        client.refusal = .refused
         model.pick(.dry)
         await eventually { client.commands.count == 1 }
         client.refusal = nil
@@ -186,7 +242,8 @@ struct AppModelTests {
 
     @Test(arguments: [
         (SimulatedClient.Preset.offline, AppModel.Status.offline), (.connecting, .connecting),
-        (.loggedOut, .loggedOut), (.noAppliance, .offline),
+        (.loggedOut, .loggedOut), (.noAppliance, .offline), (.acOffline, .offline), (.stopped, .offline),
+        (.loginExpired, .loggedOut),
     ])
     func nothingWorksWithoutAConnection(preset: SimulatedClient.Preset, status: AppModel.Status) async throws {
         let (client, model) = Self.make(preset)
@@ -217,6 +274,72 @@ struct AppModelTests {
         client.connect(.loggedOut)
         #expect(model.capabilities == nil)
         #expect(model.state == ACState())
+    }
+
+    // What the user is told
+
+    @Test(arguments: [
+        (SimulatedClient.Preset.full, nil), (.connecting, nil),
+        (.offline, "Can’t reach SmartHQ"), (.acOffline, "The AC is offline"),
+        (.stopped, "AC Control isn’t working"), (.noAppliance, "No air conditioner found"),
+        (.loggedOut, "Log in to control your AC"), (.loginExpired, "Log in to SmartHQ again"),
+    ])
+    func everyCauseHasItsOwnMessage(preset: SimulatedClient.Preset, title: String?) {
+        let (_, model) = Self.make(preset)
+        #expect(model.problem?.title == title)
+        #expect(model.problem?.canBeClosed != true, "closing it would solve nothing")
+        let isLoggedOut = model.connection == .loggedOut
+        #expect(model.problem.map { $0.action == .logIn } ?? isLoggedOut == isLoggedOut)
+        if let title { #expect(model.spokenMenuBarStatus == title) }
+    }
+
+    @Test func aMacWithoutANetworkIsToldSo() async {
+        let (client, model) = Self.make(.offline)
+        model.networkChanged(isOnline: false)
+        #expect(model.problem?.title == "Your Mac is offline")
+        #expect(model.problem?.action == .openNetworkSettings)
+        model.networkChanged(isOnline: true)
+        await eventually { model.connection == .connected }
+        #expect(client.commands == [.reconnect], "it doesn't wait for the helper's next try")
+        #expect(model.problem == nil)
+    }
+
+    @Test func aNetworkChangeLeavesAWorkingConnectionAlone() async {
+        model.networkChanged(isOnline: true)
+        model.networkChanged(isOnline: false)
+        #expect(model.problem == nil, "the connection may survive it")
+        client.refusal = .noAnswer
+        model.pick(.dry)
+        await eventually { model.problem != nil }
+        #expect(model.problem?.advice.contains("isn’t connected to the internet") == true)
+        model.networkChanged(isOnline: true)
+        await wait(60)
+        #expect(!client.commands.contains(.reconnect))
+    }
+
+    @Test func aLostConnectionComesBeforeAFailure() async {
+        client.refusal = .unreachable
+        model.pick(.dry)
+        await eventually { model.status == .failed }
+        client.connect(.acOffline)
+        #expect(model.problem?.title == "The AC is offline")
+        client.connect(.connected)
+        #expect(model.problem?.title == "Couldn’t switch to Dry mode")
+        client.connect(.loggedOut)
+        client.connect(.connected)
+        #expect(model.problem == nil, "that was about another login")
+    }
+
+    @Test func messagesNameTheChange() {
+        func title(_ changes: Changes, _ unit: TemperatureUnit = .fahrenheit) -> String {
+            Problem(changes, failedBecause: .noAnswer, unit: unit, isMacOnline: true).title
+        }
+        #expect(title(Changes(on: true)) == "Couldn’t turn on the AC")
+        #expect(title(Changes(on: false)) == "Couldn’t turn off the AC")
+        #expect(title(Changes(on: true, target: 72)) == "Couldn’t set 72°F")
+        #expect(title(Changes(target: 72), .celsius) == "Couldn’t set 22°C")
+        #expect(title(Changes(sleep: false)) == "Couldn’t turn off Sleep")
+        #expect(title(Changes(mode: .fan)) == "Couldn’t switch to Fan mode")
     }
 
     // Menu bar

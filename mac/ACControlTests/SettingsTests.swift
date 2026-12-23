@@ -81,6 +81,7 @@ struct LoginTests {
     @Test func aWrongPasswordCanBeCorrected() async {
         enter(password: "wrong")
         await eventually { login.error != nil }
+        #expect(login.error?.contains("Check the email, the password and the region") == true)
         #expect(login.step == .details && login.canContinue)
         login.password = "right"
         login.next()
@@ -95,7 +96,7 @@ struct LoginTests {
         login.code = "000000"
         login.next()
         await eventually { login.error != nil }
-        #expect(login.step == .code && login.code.isEmpty && !login.isWorking)
+        #expect(login.step == .code && login.code == "000000" && !login.isWorking)
         login.code = "123456"
         login.next()
         await eventually { login.step == nil }
@@ -145,6 +146,23 @@ struct LoginItemTests {
         #expect(item.isOn && !item.needsApproval)
         item.isOn = false
         #expect(service.status == .notRegistered)
+    }
+
+    @Test func aRefusedChangeSaysSo() {
+        let service = SimulatedLoginItem(.enabled), item = LoginItem(service: service)
+        service.refuses = true
+        item.isOn = false
+        #expect(item.didFail && item.isOn, "the switch goes back")
+        item.refresh()
+        #expect(item.didFail)
+        service.status = .notRegistered  // changed in System Settings instead
+        item.refresh()
+        #expect(!item.didFail && !item.isOn)
+        item.isOn = true
+        #expect(item.didFail)
+        service.refuses = false
+        item.isOn = true
+        #expect(!item.didFail && item.isOn)
     }
 
     @Test func turnsOnOnlyAtTheFirstLaunch() {
@@ -318,7 +336,7 @@ struct NotifierTests {
         connect(.connecting)
         connect(.offline)
         notifier.update()
-        await eventually { center.posts == ["Connection lost | Your Mac can’t reach GE Profile Portable AC."] }
+        await eventually { center.posts == ["Connection lost | Your Mac can’t reach GE Profile Portable AC. Check your internet connection. If it works, GE’s service may be down."] }
         connect(.connecting)
         connect(.offline)
         await wait(120)

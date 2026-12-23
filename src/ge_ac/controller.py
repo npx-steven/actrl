@@ -30,6 +30,7 @@ from gehomesdk import (
     GeAppliance,
     GeAuthFailedError,
     GeAuthMfaRequiredError,
+    GeAuthTermsRequiredError,
     GeRequestError,
     GeSmartHqLogin,
     GeClientState,
@@ -55,13 +56,14 @@ from ge_ac.capabilities import (
 COMMAND_SECONDS = 10  # How long the AC gets to confirm a change.
 CHECK_SECONDS = 0.1  # How often to look for the confirmation.
 LIST_SECONDS = 60  # How often to ask GE whether it can reach the AC.
+LOGIN_SECONDS = 30  # How long GE gets to answer each step of a login.
 
 
 class LoginRequiredError(ConnectionError):
     """There is no saved login, or GE no longer accepts it."""
 
     def __init__(self) -> None:
-        """Set the message to show."""
+        """Set the message to log."""
         super().__init__("SmartHQ needs you to log in again")
 
 
@@ -69,15 +71,47 @@ class NoApplianceError(ConnectionError):
     """The account works, but it has no air conditioner on it."""
 
     def __init__(self) -> None:
-        """Set the message to show."""
+        """Set the message to log."""
         super().__init__("No air conditioner found on this account")
+
+
+class AcOfflineError(ConnectionError):
+    """GE answers, but it can't reach the AC."""
+
+    def __init__(self) -> None:
+        """Set the message to log."""
+        super().__init__("The AC is offline")
+
+
+class NoAnswerError(TimeoutError):
+    """The AC didn't confirm a change in time."""
+
+    def __init__(self) -> None:
+        """Set the message to log."""
+        super().__init__("The AC didn't respond")
+
+
+class CodeNotSentError(GeAuthFailedError):
+    """GE wants a verification code, but couldn't send one."""
+
+
+class WrongCodeError(GeAuthFailedError):
+    """GE refused the verification code."""
+
+
+class KeychainError(Exception):
+    """The login worked, but macOS didn't let us save it."""
+
+    def __init__(self) -> None:
+        """Set the message to log."""
+        super().__init__("Couldn't save the login to Keychain")
 
 
 class CommandRejectedError(Exception):
     """GE refused a change."""
 
     def __init__(self) -> None:
-        """Set the message to show."""
+        """Set the message to log."""
         super().__init__("SmartHQ rejected the change")
 
 
@@ -122,7 +156,7 @@ class SmartHqClient(GeWebsocketClient):
 async def log_in(
     account: Account,
     ask_code: Callable[[], Awaitable[str]],
-    on_bad_code: Callable[[GeAuthFailedError], None],
+    on_bad_code: Callable[[WrongCodeError], None],
 ) -> None:
     """Log in with the password and save GE's token for later connections.
 
@@ -135,24 +169,37 @@ async def log_in(
         on_bad_code: Told why GE refused a code, before ask_code is called again.
 
     Raises:
+        CodeNotSentError: GE wants a code, but couldn't send one.
+        GeAuthTermsRequiredError: The user has to accept new terms at GE first.
         GeAuthFailedError: GE refused the email or password.
+        KeychainError: The login worked but couldn't be saved.
         aiohttp.ClientError: GE can't be reached.
+        TimeoutError: GE didn't answer in time.
     """
-    async with aiohttp.ClientSession() as session:
+    # Some of the SDK's requests have no time limit of their own.
+    timeout = aiohttp.ClientTimeout(total=LOGIN_SECONDS)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
         smarthq = GeSmartHqLogin(session)
         result = await smarthq.async_login(account.email, account.password, account.region)
         token = result.token
         if result.mfa_required:
             # GE lists the ways it can send the code. Use the first one.
-            await smarthq.async_send_code(result.mfa_methods[0])
+            # This also fails if the account still has to set up verification.
+            try:
+                await smarthq.async_send_code(result.mfa_methods[0])
+            except GeAuthFailedError as e:
+                raise CodeNotSentError(str(e)) from e
             token = None
             while token is None:
                 code = await ask_code()
                 try:
                     token = await smarthq.async_submit_code(code)
+                except (GeAuthTermsRequiredError, GeAuthMfaRequiredError):
+                    raise  # The code was right, but GE wants something else first.
                 except GeAuthFailedError as e:
-                    on_bad_code(e)
-    save_token(account.email, token["refresh_token"])
+                    on_bad_code(WrongCodeError(str(e)))
+    if not save_token(account.email, token["refresh_token"]):
+        raise KeychainError()
 
 
 class AcController:
@@ -251,7 +298,8 @@ class AcController:
         Raises:
             LoginRequiredError: There is no saved token, or GE no longer accepts it.
             NoApplianceError: The account has no AC that we can use.
-            ConnectionError: GE can't be reached, or the AC didn't report in time.
+            AcOfflineError: GE knows the AC, but the AC didn't report in time.
+            ConnectionError: GE can't be reached.
         """
         refresh_token = load_token(self.email)
         if refresh_token is None:
@@ -340,9 +388,9 @@ class AcController:
             # Everything on the account has said what it is, and none of it is our AC.
             if listed and all(a.initialized for a in self.client.appliances.values()):
                 raise NoApplianceError()
-            raise ConnectionError(
-                f"AC didn't report in within {timeout}s (is it online?)"
-            )
+            if listed and client.available:
+                raise AcOfflineError()
+            raise ConnectionError(f"SmartHQ didn't answer within {timeout}s")
 
     async def disconnect(self) -> None:
         """Close the connection and clean up. Harmless if there is none.
@@ -408,8 +456,9 @@ class AcController:
         Raises:
             ValueError: This AC can't make these changes. Nothing was sent.
             CommandRejectedError: GE refused a change.
-            TimeoutError: The AC didn't confirm within COMMAND_SECONDS.
-            ConnectionError: GE or the AC can't be reached.
+            NoAnswerError: The AC didn't confirm within COMMAND_SECONDS.
+            AcOfflineError: GE can't reach the AC.
+            ConnectionError: GE can't be reached.
         """
         self._check_online()
         state = self.get_state()
@@ -439,14 +488,14 @@ class AcController:
                 for code, value in steps:
                     await self._set(code, value)
         except TimeoutError:
-            raise TimeoutError("The AC didn't respond") from None
+            raise NoAnswerError() from None
 
     def _check_online(self) -> None:
         """Raise ConnectionError unless the AC can take a change right now."""
         if not self.is_connected:
             raise ConnectionError("Not connected to SmartHQ")
         if not self.is_online:
-            raise ConnectionError("The AC is offline")
+            raise AcOfflineError()
 
     async def _set(self, code: ErdCode, value: Any) -> None:
         """Send one change and wait until the AC reports the new value.

@@ -59,9 +59,13 @@ def load_token(email: str) -> str | None:
     return _get(email)
 
 
-def save_token(email: str, token: str) -> None:
-    """Save GE's refresh token, replacing the previous one for this email."""
-    _set(email, token)
+def save_token(email: str, token: str) -> bool:
+    """Save GE's refresh token, replacing the previous one for this email.
+
+    Returns:
+        Whether macOS let us save it.
+    """
+    return _set(email, token)
 
 
 def forget(account: Account) -> None:
@@ -84,9 +88,11 @@ def _get(key: str) -> str | None:
         return None
 
 
-def _set(key: str, value: str) -> None:
-    """Write one Keychain entry, or log a warning if that fails."""
+def _set(key: str, value: str) -> bool:
+    """Write one Keychain entry. False, with a warning in the log, if that fails."""
     try:
         keyring.set_password(SERVICE, key, value)
     except KeyringError as e:
         _LOGGER.warning("Couldn't save the login to Keychain: %s", e)
+        return False
+    return True

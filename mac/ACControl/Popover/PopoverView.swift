@@ -12,10 +12,17 @@ struct PopoverView: View {
     var visit = PopoverVisit()
     /// Opens Settings.
     var onSettings: () -> Void = {}
+    /// Opens the login.
+    var onLogIn: () -> Void = {}
+
+    /// The buttons that can get the keyboard when the popover opens.
+    enum Field { case power, solution }
 
     @Environment(\.colorSchemeContrast) private var contrast
-    /// Whether the power button has the keyboard.
-    @FocusState private var isPowerFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
+    /// The button that has the keyboard, if it is one of these.
+    @FocusState private var focus: Field?
     /// Decides what VoiceOver says about the connection.
     @State private var news = ConnectionNews()
 
@@ -23,6 +30,7 @@ struct PopoverView: View {
         VStack(spacing: Theme.Space.sections) {
             header
             ACPicture(picture: picture, unit: model.pictureState.unit, isOn: model.isOn)
+                .overlay(alignment: .bottom) { problem }
             controls
                 // Dim everything as one picture, so black text on white stays black.
                 .compositingGroup()
@@ -38,12 +46,46 @@ struct PopoverView: View {
         .fixedSize()
         // This runs after the button has learned that it can take the keyboard.
         .task(id: visit.isOpen) {
-            isPowerFocused = visit.isOpen && visit.isByShortcut
+            guard visit.isOpen, visit.isByShortcut else { return focus = nil }
+            // Without a connection, the power button does nothing.
+            focus = model.isReachable ? .power : .solution
+        }
+        // The button that had the keyboard is gone once it has helped.
+        .onChange(of: model.isReachable) {
+            if model.isReachable, visit.isOpen, visit.isByShortcut { focus = .power }
+        }
+        .onChange(of: model.problem) {
+            if let problem = model.problem, visit.isOpen {
+                AccessibilityNotification.Announcement(problem.spoken).post()
+            }
         }
         .onChange(of: model.connection, initial: true) {
             if let text = news.text(for: model.connection), visit.isOpen {
                 AccessibilityNotification.Announcement(text).post()
             }
+        }
+    }
+
+    /// The card about what is wrong, if anything is.
+    private var problem: some View {
+        ZStack {
+            if let problem = model.problem {
+                ProblemCard(problem: problem, focus: $focus, onAction: solve, onClose: model.closeFailure)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : Theme.Motion.problem, value: model.problem)
+    }
+
+    /// Does what the button of a problem says.
+    ///
+    /// - Parameter action: What to do.
+    private func solve(_ action: Problem.Action) {
+        switch action {
+        case .logIn: onLogIn()
+        case .tryAgain: model.tryAgain()
+        case .openNetworkSettings:
+            if let url = URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension") { openURL(url) }
         }
     }
 
@@ -65,7 +107,7 @@ struct PopoverView: View {
             )
             Spacer()
             PowerButton(isOn: model.isOn, action: model.togglePower)
-                .focused($isPowerFocused)
+                .focused($focus, equals: .power)
                 .disabled(!model.isReachable)
                 .opacity(model.isReachable ? 1 : Theme.Opacity.off(contrast))
         }

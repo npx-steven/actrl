@@ -16,7 +16,7 @@ final class LoginFlow {
     private(set) var step: Step?
     /// Whether the app is waiting for GE.
     private(set) var isWorking = false
-    /// What went wrong last, or nil.
+    /// What went wrong last and what to do about it, or nil.
     private(set) var error: String?
 
     /// What the user typed as the email address.
@@ -112,7 +112,6 @@ final class LoginFlow {
     /// login.
     private func sendCode() {
         let attempt = attempt, code = code.trimmed
-        self.code = ""
         Task {
             do {
                 try await client.send(.loginCode(code))
@@ -124,9 +123,11 @@ final class LoginFlow {
 
     /// Shows what went wrong and lets the user try again.
     ///
+    /// What the user typed stays, so a small mistake is quick to correct.
+    ///
     /// - Parameter error: Why the command failed.
     private func fail(_ error: any Error) {
-        self.error = (error as? DeviceError)?.message ?? error.localizedDescription
+        self.error = (error as? DeviceError ?? DeviceError(reason: .other)).loginAdvice
         isWorking = false
     }
 

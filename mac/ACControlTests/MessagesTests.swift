@@ -39,6 +39,8 @@ struct MessagesTests {
         (#"{"connection": "connecting"}"#, .connecting),
         (#"{"connection": "offline"}"#, .offline),
         (#"{"connection": "offline", "reason": "noAppliance"}"#, .noAppliance),
+        (#"{"connection": "offline", "reason": "acOffline"}"#, .acOffline),
+        (#"{"connection": "offline", "reason": "a newer one"}"#, .offline),
         (#"{"connection": "loggedOut"}"#, .loggedOut),
     ])
     func readsConnection(line: String, connection: Connection) throws {
@@ -51,8 +53,10 @@ struct MessagesTests {
         #expect(try read(#"{"account": null}"#) == .event(.account(nil)))
         #expect(try read(#"{"needsCode": true}"#) == .event(.needsCode))
         #expect(try read(#"{"id": 3, "ok": true}"#) == .reply(id: 3, error: nil))
-        #expect(try read(#"{"id": 4, "ok": false, "error": "No"}"#) == .reply(id: 4, error: "No"))
-        #expect(try read(#"{"id": null, "ok": false, "error": "Bad"}"#) == .reply(id: nil, error: "Bad"))
+        #expect(try read(#"{"id": 4, "ok": false, "code": "wrongCode", "error": "No"}"#)
+            == .reply(id: 4, error: DeviceError(reason: .wrongCode, details: "No")))
+        #expect(try read(#"{"id": null, "ok": false, "code": "a newer one", "error": "Bad"}"#)
+            == .reply(id: nil, error: DeviceError(reason: .other, details: "Bad")))
         #expect(throws: DecodingError.self) { try read(#"{"news": 1}"#) }
     }
 
