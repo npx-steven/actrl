@@ -29,8 +29,7 @@ cloud.code = options.get("code")
 cloud.install(monkeypatch)
 
 if options.get("saved"):
-    accounts.save_account(accounts.Account(EMAIL, "US"))
-    accounts.save_token(EMAIL, SAVED_TOKEN)
+    accounts.save_account(accounts.Account(EMAIL, "US", token=SAVED_TOKEN))
 
 if options.get("crash"):
 

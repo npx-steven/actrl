@@ -27,10 +27,18 @@ from gehomesdk.clients.const import (
 from websockets.exceptions import ConnectionClosedError
 from websockets.protocol import State
 
+from ge_ac import accounts
+
 EMAIL = "name@example.com"
 PASSWORD = "test-password"
 SAVED_TOKEN = "saved-token"
 USER_ID = "SIMUSER"
+
+
+def saved_token() -> str | None:
+    """The refresh token in the fake Keychain, or None if no login is saved."""
+    account = accounts.load_account()
+    return account.token if account else None
 
 
 def model_number(text: str) -> str:

@@ -50,7 +50,7 @@ from gehomesdk import (
     GeGeneralServerError,
 )
 
-from ge_ac.accounts import Account, forget, load_account, save_account
+from ge_ac.accounts import Account, forget_account, load_account
 from ge_ac.controller import (
     AcController,
     AcOfflineError,
@@ -266,10 +266,8 @@ class AcService:
         # The login worked. From here on there is no await, so no other command can
         # see a mix of the old account and the new one.
         self._drop_connection()
-        if self.account is not None and self.account.email != account.email:
-            forget(self.account)
-        self.account = Account(account.email, account.region)  # Drops the password.
-        save_account(self.account)
+        account.password = ""  # From now on, the token is enough.
+        self.account = account
         self.rejected = False
         self._reconnect()
         self.publish()
@@ -330,7 +328,7 @@ class AcService:
         self._cancel_login()
         self._drop_connection()
         if self.account is not None:
-            forget(self.account)
+            forget_account()
         self.account = None
         self.rejected = False
         self._retry.set()

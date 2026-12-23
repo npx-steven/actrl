@@ -6,12 +6,11 @@ import time
 import pytest
 from gehomesdk import ErdCode
 
+from ge_ac import accounts
 from ge_ac import controller as controller_module
-from ge_ac.accounts import Account
 from ge_ac.capabilities import read_capabilities, read_state
 from ge_ac.controller import AcController, CommandRejectedError, NoApplianceError
 from simulated_ge import (
-    EMAIL,
     SimCloud,
     bare,
     celsius,
@@ -43,7 +42,7 @@ def connect(monkeypatch):
         cloud.acs = {ac.mac: ac for ac in acs}
 
         async def scenario():
-            controller = AcController(Account(EMAIL, "US"), **options)
+            controller = AcController(accounts.load_account(), **options)
             try:
                 await controller.connect(timeout=timeout)
                 return await action(controller, cloud)
@@ -398,7 +397,7 @@ def test_the_limit_covers_the_whole_apply(connect, quick_timeout):
 
 def test_not_connected(cloud):
     with pytest.raises(ConnectionError):
-        run(AcController(Account(EMAIL, "US")).apply({"on": True}))
+        run(AcController(accounts.load_account()).apply({"on": True}))
 
 
 def test_offline_ac(connect):
