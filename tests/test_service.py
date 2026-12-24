@@ -1618,6 +1618,7 @@ def test_stays_logged_in_when_a_new_token_cannot_be_saved(cloud, logged_in, monk
         sockets = len(cloud.sockets)
         await helper.succeed(reconnect=True)
         await wait_until(lambda: len(cloud.sockets) > sockets and cloud.open_sockets)
+        await wait_until(lambda: helper.service.ac and helper.service.ac.is_online)
         await helper.succeed(set={"on": True})
         assert LOGGED_OUT not in helper.sent
 
