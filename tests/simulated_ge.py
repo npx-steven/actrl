@@ -12,9 +12,11 @@ SmartHqClient subclass.
 import asyncio
 import json
 from collections.abc import Callable
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import aiohttp
+from aiohttp.client_middlewares import build_client_middlewares
 from gehomesdk import ErdCode, GeAppliance
 from gehomesdk.clients import base_client, websocket_client
 from gehomesdk.clients.const import (
@@ -26,6 +28,7 @@ from gehomesdk.clients.const import (
 )
 from websockets.exceptions import ConnectionClosedError
 from websockets.protocol import State
+from yarl import URL
 
 from ge_ac import accounts
 
@@ -172,6 +175,8 @@ class SimCloud:
         self.passwords = {EMAIL: PASSWORD}
         self.code: str | None = None  # set it to make logins ask for this code
         self.codes_sent = 0
+        self.new_terms = False  # True: logins end at a page with terms to accept
+        self.terms_accepted = 0
         self.tokens = {SAVED_TOKEN: EMAIL}  # refresh tokens GE accepts
         self.revoke_used = False  # True: each refresh token works only once
         self.replaced: dict[str, str | None] = {}  # new token -> the one it replaced
@@ -196,7 +201,12 @@ class SimCloud:
         cloud = self
 
         async def request(session, method, url, **kwargs):
-            return await cloud._http(session, method.upper(), str(url), **kwargs)
+            async def answer(request):
+                return await cloud._http(session, request.method, str(request.url), **kwargs)
+
+            # aiohttp runs these inside the method that this one replaces.
+            send = build_client_middlewares(answer, session._middlewares)
+            return await send(SimpleNamespace(method=method.upper(), url=URL(url)))
 
         monkeypatch.setattr(aiohttp.ClientSession, "_request", request)
         monkeypatch.setattr(websocket_client, "connect", lambda *_, **__: _Connect(cloud))
@@ -269,6 +279,17 @@ class SimCloud:
                     '<form id="verifyOptionForm"><input name="_csrf" value="c2">'
                     '<button name="email_btn" value="email"></button></form>',
                 )
+            return self._logged_in()
+
+        if path == "/oauth2/terms":
+            return _Response(
+                200,
+                '<form action="/oauth2/terms/accept"><input name="_csrf" value="c5">'
+                '<input type="checkbox" name="developerTerms"></form>',
+            )
+
+        if path == "/oauth2/terms/accept":
+            self.terms_accepted += 1
             return _redirect()
 
         if path.startswith(MFA_SENDTOTP_PATH):
@@ -277,7 +298,7 @@ class SimCloud:
 
         if path == urlsplit(MFA_VERIFY_PATH).path:
             if data["totpCode"] == self.code:
-                return _redirect()
+                return self._logged_in()
             return _Response(200, '<input name="_csrf" value="c4">')
 
         if path == "/oauth2/token":
@@ -305,6 +326,12 @@ class SimCloud:
             )
 
         raise AssertionError(f"Unexpected login request: {method} {url}")
+
+    def _logged_in(self) -> "_Response":
+        """Where GE sends the browser after the right password or code."""
+        if self.new_terms:
+            return _Response(302, "", {"Location": "/oauth2/terms"})
+        return _redirect()
 
     # Websocket
 
