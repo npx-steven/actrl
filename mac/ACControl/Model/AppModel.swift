@@ -155,6 +155,11 @@ final class AppModel {
     /// Why the AC can't be controlled now, or nil if it can or the app is still trying.
     var connectionProblem: Problem? { Problem(connection, account: account, isMacOnline: isMacOnline) }
 
+    /// Whether the button of ``problem`` does something now.
+    ///
+    /// A change can't be sent again while the app is still connecting.
+    var canSolveProblem: Bool { connectionProblem != nil || isReachable }
+
     /// Whether the set temperature does nothing, as in Dry and Fan.
     var isTargetLocked: Bool { state.mode.map { !$0.usesTarget } ?? false }
 
@@ -487,14 +492,20 @@ extension ACState {
 }
 
 private extension Changes {
-    /// Combines two changes.
+    /// Combines two changes into one that the AC can make.
+    ///
+    /// Turning the AC off leaves nothing else to change. A mode without a set temperature, such as
+    /// Dry, leaves out the temperature.
     ///
     /// - Parameter newer: The later one, which wins where both have a value.
     /// - Returns: Both in one.
     func merging(_ newer: Changes) -> Changes {
-        Changes(
-            on: newer.on ?? on, mode: newer.mode ?? mode, fan: newer.fan ?? fan,
-            target: newer.target ?? target, sleep: newer.sleep ?? sleep, swing: newer.swing ?? swing
+        if newer.on == false { return newer }
+        let mode = newer.mode ?? mode
+        return Changes(
+            on: newer.on ?? on, mode: mode, fan: newer.fan ?? fan,
+            target: mode?.usesTarget == false ? nil : newer.target ?? target,
+            sleep: newer.sleep ?? sleep, swing: newer.swing ?? swing
         )
     }
 }

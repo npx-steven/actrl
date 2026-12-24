@@ -57,6 +57,7 @@ COMMAND_SECONDS = 10  # How long the AC gets to confirm a change.
 CHECK_SECONDS = 0.1  # How often to look for the confirmation.
 LIST_SECONDS = 60  # How often to ask GE whether it can reach the AC.
 LOGIN_SECONDS = 30  # How long GE gets to answer each step of a login.
+TERMS_PATH = "/oauth2/terms/accept"  # Where the SDK sends that the user accepts GE's terms.
 
 
 class LoginRequiredError(ConnectionError):
@@ -149,6 +150,26 @@ class SmartHqClient(GeWebsocketClient):
         raise GeAuthMfaRequiredError("No password saved")
 
 
+async def keep_terms_for_user(
+    request: aiohttp.ClientRequest, send: aiohttp.ClientHandlerType
+) -> aiohttp.ClientResponse:
+    """Stop the SDK from accepting GE's terms, and let any other request through.
+
+    If GE has new terms, the SDK fills in the form and sends it without asking.
+    The user has to read and accept them at GE instead.
+
+    Args:
+        request: What the SDK is about to send.
+        send: Sends it.
+
+    Raises:
+        GeAuthTermsRequiredError: This would accept the terms. Nothing was sent.
+    """
+    if request.url.path == TERMS_PATH:
+        raise GeAuthTermsRequiredError("SmartHQ has new terms that the user has to accept")
+    return await send(request)
+
+
 async def log_in(
     account: Account,
     ask_code: Callable[[], Awaitable[str]],
@@ -175,7 +196,9 @@ async def log_in(
     """
     # Some of the SDK's requests have no time limit of their own.
     timeout = aiohttp.ClientTimeout(total=LOGIN_SECONDS)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
+    async with aiohttp.ClientSession(
+        timeout=timeout, middlewares=[keep_terms_for_user]
+    ) as session:
         smarthq = GeSmartHqLogin(session)
         result = await smarthq.async_login(account.email, account.password, account.region)
         token = result.token

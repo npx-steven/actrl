@@ -19,6 +19,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # All commits, because build.sh counts them
       - uses: astral-sh/setup-uv@v7
       - name: Check that the tag is the version in pyproject.toml
         if: github.event_name == 'push'

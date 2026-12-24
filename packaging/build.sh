@@ -10,10 +10,12 @@ export UV_PROJECT_ENVIRONMENT=build/venv
 uv sync --locked --managed-python --no-editable --reinstall-package ge-ac
 uv run --no-sync pyinstaller packaging/ac-helper.spec --noconfirm
 
-# The version in pyproject.toml counts for the app too
+# The version in pyproject.toml counts for the app too. The build number is the number
+# of commits, so it goes up with every change and is the same wherever this runs.
+build_number=$(git rev-list --count HEAD)
 xcodebuild -project mac/ACControl.xcodeproj -scheme ACControl -configuration Release \
     -derivedDataPath build/xcode-release ARCHS="$(uname -m)" \
-    MARKETING_VERSION="$(uv version --short)" -quiet build
+    MARKETING_VERSION="$(uv version --short)" CURRENT_PROJECT_VERSION="$build_number" -quiet build
 
 app="dist/ACtrl.app"
 rm -rf "$app"

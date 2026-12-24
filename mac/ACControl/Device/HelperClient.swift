@@ -7,7 +7,7 @@ import OSLog
 /// updates. `src/ge_ac/service.py` is the other side of this conversation and lists all messages.
 ///
 /// The helper ends by itself when its input closes, so it can't outlive the app, even after a
-/// crash. If the helper ends first, this class starts it again.
+/// crash. If the helper ends first, or stops answering, this class starts it again.
 final class HelperClient: DeviceClient {
     var onEvent: ((DeviceEvent) -> Void)?
 
@@ -18,6 +18,11 @@ final class HelperClient: DeviceClient {
     ///
     /// The last one repeats.
     private let retryDelays: [Duration]
+
+    /// How long the helper may say nothing at all while a command waits for its answer.
+    ///
+    /// It answers a change within 10 seconds, even if the AC doesn't react.
+    private let silenceLimit: Duration
 
     /// The running helper, or nil while there is none.
     private var process: Process?
@@ -41,8 +46,19 @@ final class HelperClient: DeviceClient {
     /// The answer has the same number.
     private var nextID = 1
 
+    /// A command without an answer.
+    private struct Waiting {
+        /// Continues the code that sent it.
+        var continuation: CheckedContinuation<Void, any Error>
+        /// Whether the answer should come soon. See ``Command/isAnsweredSoon``.
+        var isAnsweredSoon: Bool
+    }
+
     /// The commands without an answer, by their number.
-    private var waiting: [Int: CheckedContinuation<Void, any Error>] = [:]
+    private var waiting: [Int: Waiting] = [:]
+
+    /// The wait for a sign of life, while the helper owes an answer.
+    private var silence: Task<Void, Never>?
 
     /// Problems for the developer to read in the Console app.
     ///
@@ -57,12 +73,16 @@ final class HelperClient: DeviceClient {
     ///   - program: The helper to run.
     ///   - retryDelays: How long to wait before each new start after the helper ends. The last
     ///     one repeats.
+    ///   - silenceLimit: How long the helper may say nothing while a command waits. Long enough
+    ///     to answer a question from the Keychain, which stops the whole helper.
     init(
         program: URL,
-        retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(5), .seconds(15), .seconds(30)]
+        retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(5), .seconds(15), .seconds(30)],
+        silenceLimit: Duration = .seconds(60)
     ) {
         self.program = program
         self.retryDelays = retryDelays
+        self.silenceLimit = silenceLimit
         signal(SIGPIPE, SIG_IGN)  // writing to a helper that just ended throws instead
     }
 
@@ -138,18 +158,21 @@ final class HelperClient: DeviceClient {
     /// Sends a command to the helper and waits for its answer.
     ///
     /// - Parameter command: What to do.
-    /// - Throws: ``DeviceError`` with the helper's reason, or with `stopped` if it doesn't run.
+    /// - Throws: ``DeviceError`` with the helper's reason, or with `stopped` if it doesn't run or
+    ///   no longer answers.
     func send(_ command: Command) async throws {
         guard let input else { throw DeviceError(reason: .stopped) }
         let id = nextID
         nextID += 1
         let line = try JSONEncoder().encode(Message(id: id, command: command)) + Data("\n".utf8)
         try await withCheckedThrowingContinuation { continuation in
-            waiting[id] = continuation
+            waiting[id] = Waiting(continuation: continuation, isAnsweredSoon: command.isAnsweredSoon)
             do {
                 try input.write(contentsOf: line)
+                // An earlier command may have started the wait. This one must not make it longer.
+                if silence == nil { waitForSignOfLife() }
             } catch {
-                waiting.removeValue(forKey: id)?.resume(throwing: DeviceError(reason: .stopped))
+                waiting.removeValue(forKey: id)?.continuation.resume(throwing: DeviceError(reason: .stopped))
             }
         }
     }
@@ -193,6 +216,29 @@ final class HelperClient: DeviceClient {
                 log.error("Couldn't read a message from the helper: \(error)")
             }
         }
+        waitForSignOfLife()
+    }
+
+    /// Starts the wait for the helper's next message, or ends it if no answer is due.
+    ///
+    /// The clock stands still while the Mac sleeps, because the helper sleeps too.
+    private func waitForSignOfLife() {
+        silence?.cancel()
+        silence = nil
+        guard waiting.values.contains(where: \.isAnsweredSoon) else { return }
+        silence = Task { [weak self, silenceLimit] in
+            try? await Task.sleep(for: silenceLimit, clock: .suspending)
+            if !Task.isCancelled { self?.replaceSilentHelper() }
+        }
+    }
+
+    /// Ends a helper that no longer answers, so that a new one can take over.
+    private func replaceSilentHelper() {
+        guard let process else { return }
+        log.error("The helper stopped answering")
+        // It may be too stuck to end by itself, so don't ask.
+        kill(process.processIdentifier, SIGKILL)
+        helperEnded()
     }
 
     /// Gives a command its answer.
@@ -202,7 +248,7 @@ final class HelperClient: DeviceClient {
     ///   - error: Why it failed, or nil if it worked.
     private func finish(_ id: Int?, _ error: DeviceError?) {
         if let error { log.error("A command failed: \(error.reason.rawValue), \(error.details)") }
-        guard let id, let continuation = waiting.removeValue(forKey: id) else { return }
+        guard let id, let continuation = waiting.removeValue(forKey: id)?.continuation else { return }
         if let error {
             continuation.resume(throwing: error)
         } else {
@@ -237,8 +283,10 @@ final class HelperClient: DeviceClient {
 
     /// Fails all commands that will never get an answer.
     private func failWaiting() {
+        silence?.cancel()
+        silence = nil
         let stopped = waiting.values
         waiting = [:]
-        for continuation in stopped { continuation.resume(throwing: DeviceError(reason: .stopped)) }
+        for command in stopped { command.continuation.resume(throwing: DeviceError(reason: .stopped)) }
     }
 }

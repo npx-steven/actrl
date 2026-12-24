@@ -190,6 +190,17 @@ enum Command: Encodable, Equatable, Sendable {
     /// Connect again now.
     case reconnect
 
+    /// Whether the helper answers this without waiting for the user.
+    ///
+    /// The others can wait for a code from GE, or for the user to answer a question from the
+    /// Keychain, so they can take any time.
+    var isAnsweredSoon: Bool {
+        switch self {
+        case .set, .cancelLogin, .reconnect: true
+        case .login, .loginCode, .logout: false
+        }
+    }
+
     /// The names in the message to the helper.
     private enum Key: String, CodingKey {
         case set, login, loginCode, cancelLogin, logout, reconnect

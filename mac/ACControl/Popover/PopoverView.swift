@@ -70,8 +70,11 @@ struct PopoverView: View {
     private var problem: some View {
         ZStack {
             if let problem = model.problem {
-                ProblemCard(problem: problem, focus: $focus, onAction: solve, onClose: model.closeFailure)
-                    .transition(.opacity)
+                ProblemCard(
+                    problem: problem, isEnabled: model.canSolveProblem, focus: $focus,
+                    onAction: solve, onClose: model.closeFailure
+                )
+                .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : Theme.Motion.problem, value: model.problem)

@@ -805,6 +805,26 @@ def test_code_that_cannot_be_sent(cloud, monkeypatch):
     scenario(action)
 
 
+@pytest.mark.parametrize("code", [None, "123456"], ids=["password", "code"])
+def test_new_terms_are_never_accepted_for_the_user(cloud, keychain, code):
+    """The SDK would send the form by itself. Only the user may do that, at GE."""
+    cloud.new_terms, cloud.code = True, code
+
+    async def action(helper):
+        login = helper.start(login=LOGIN)
+        if code:
+            await helper.until({"needsCode": True})
+            assert await helper.fail(loginCode=code) == "termsRequired"
+        assert (await helper.reply(login))["code"] == "termsRequired"
+        assert cloud.terms_accepted == 0 and keychain == {}
+
+        cloud.new_terms, cloud.code = False, None  # Accepted in the SmartHQ app.
+        await helper.succeed(login=LOGIN)
+        await helper.connection(CONNECTED)
+
+    scenario(action)
+
+
 def test_new_terms_after_the_code(cloud, monkeypatch):
     """This isn't a wrong code, so asking for another one would never end."""
     cloud.code = "123456"
@@ -1618,6 +1638,7 @@ def test_stays_logged_in_when_a_new_token_cannot_be_saved(cloud, logged_in, monk
         sockets = len(cloud.sockets)
         await helper.succeed(reconnect=True)
         await wait_until(lambda: len(cloud.sockets) > sockets and cloud.open_sockets)
+        await wait_until(lambda: helper.service.ac and helper.service.ac.is_online)
         await helper.succeed(set={"on": True})
         assert LOGGED_OUT not in helper.sent
 

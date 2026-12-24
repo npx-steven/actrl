@@ -7,6 +7,8 @@ import SwiftUI
 struct ProblemCard: View {
     /// What to show.
     let problem: Problem
+    /// Whether the button does something now.
+    let isEnabled: Bool
     /// Lets the button take the keyboard.
     var focus: FocusState<PopoverView.Field?>.Binding
     /// Does what the button says.
@@ -33,6 +35,7 @@ struct ProblemCard: View {
                     .keyboardControl { onAction(problem.action) }
                     .focused(focus, equals: .solution)
                     .accessibilityHint(problem.title)
+                    .disabled(!isEnabled)
                     .padding(.top, 6)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
