@@ -16,7 +16,7 @@ from gehomesdk import (
     GeGeneralServerError,
     GeSmartHqLogin,
 )
-from keyring.errors import KeyringError
+from keyring.errors import KeyringError, PasswordDeleteError
 
 from ge_ac import accounts, service
 from ge_ac.accounts import Account
@@ -1018,6 +1018,29 @@ def test_logout(cloud, logged_in, keychain):
     assert keychain == {}
 
 
+def test_logout_that_macos_refuses(cloud, logged_in, keychain, monkeypatch):
+    """The login is still saved, so the helper must not say that it is gone."""
+    delete = keyring.delete_password
+
+    def refuse(*_):
+        raise PasswordDeleteError("denied")
+
+    async def action(helper):
+        await helper.connection(CONNECTED)
+        monkeypatch.setattr(keyring, "delete_password", refuse)
+        assert await helper.fail(logout=True) == "keychain"
+        assert LOGGED_OUT not in helper.sent and {"account": None} not in helper.sent
+        assert len(keychain) == 1
+        await helper.succeed(set={"on": True})  # Nothing changed.
+
+        monkeypatch.setattr(keyring, "delete_password", delete)
+        await helper.succeed(logout=True)
+        await helper.connection(LOGGED_OUT)
+        assert keychain == {}
+
+    scenario(action)
+
+
 @pytest.mark.parametrize("log_out_first", [True, False])
 def test_ac_is_sent_again_after_a_login(cloud, logged_in, log_out_first):
     """The app clears its copy, so it needs everything again, even if unchanged."""
@@ -1605,6 +1628,19 @@ def test_saved_login_without_a_token(cloud, keychain):
     """Versions before 1.0 kept the token in an entry of its own."""
     login = json.dumps({"email": EMAIL, "region": "US"})
     keychain[accounts.SERVICE, accounts.ACCOUNT_KEY] = login
+
+    async def action(helper):
+        await helper.connection(LOGGED_OUT)
+        await helper.succeed(login=LOGIN)
+        await helper.connection(CONNECTED)
+
+    scenario(action)
+    assert cloud.tokens[saved_token()] == EMAIL
+
+
+def test_damaged_saved_login(cloud, keychain):
+    """The user can log in again, which replaces it."""
+    keychain[accounts.SERVICE, accounts.ACCOUNT_KEY] = "not JSON"
 
     async def action(helper):
         await helper.connection(LOGGED_OUT)

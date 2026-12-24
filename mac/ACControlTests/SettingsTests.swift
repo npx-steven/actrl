@@ -130,6 +130,23 @@ struct LoginTests {
         #expect(model.status == .loggedOut)
         #expect(model.deviceName == "GE Profile Portable AC")
     }
+
+    @Test func aFailedLogOutSaysSoAndCanBeTriedAgain() async {
+        let client = SimulatedClient(.portable)
+        client.answerTime = .milliseconds(30)
+        let model = AppModel(client: client, settings: freshSettings())
+        model.start()
+        client.refusal = .keychain
+        model.logOut()
+        await eventually { model.logOutProblem != nil }
+        #expect(model.logOutProblem?.advice.contains("Keychain") == true)
+        #expect(model.isLoggedIn && model.status == .connected)
+        client.refusal = nil
+        model.logOut()
+        #expect(model.logOutProblem == nil)
+        await eventually { !model.isLoggedIn }
+        #expect(model.logOutProblem == nil)
+    }
 }
 
 struct LoginItemTests {

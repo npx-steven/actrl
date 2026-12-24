@@ -115,6 +115,19 @@ extension Problem {
         }
         self.init(title: "Couldn’t \(changes.goal(in: unit))", advice: advice, canBeClosed: true)
     }
+
+    /// Describes why logging out didn't work.
+    ///
+    /// - Parameter reason: Why it failed.
+    init(logOutFailedBecause reason: DeviceError.Reason) {
+        let advice = switch reason {
+        case .keychain:
+            "ACtrl wasn’t allowed to delete your login from the Keychain. Try again, and choose Allow if your Mac asks."
+        case .stopped: "The part that talks to the AC stopped. Quit and reopen ACtrl, then try again."
+        default: "Something went wrong. Try again in a moment."
+        }
+        self.init(title: "You’re still logged in", advice: advice)
+    }
 }
 
 extension DeviceError {

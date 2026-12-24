@@ -113,6 +113,12 @@ extension OnScreenTests { @Suite struct SettingsWindowTests {
         try save(window, "device-login-expired")
         client.connect(.connected)
         settings.rename(try #require(model.device), to: "Bedroom")
+        client.refusal = .keychain
+        model.logOut()
+        await eventually { model.logOutProblem != nil }
+        await wait(300)
+        try save(window, "device-logout-refused")
+        client.refusal = nil
         model.logOut()
         await eventually { model.connection == .loggedOut }
         await wait(300)

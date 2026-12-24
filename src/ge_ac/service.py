@@ -324,11 +324,17 @@ class AcService:
             await asyncio.gather(login, return_exceptions=True)
 
     def _log_out(self, _: Any = None) -> None:
-        """Handle "logout": forget the account and disconnect."""
+        """Handle "logout": forget the account and disconnect.
+
+        Raises:
+            KeychainError: The login is still saved, and nothing has changed.
+        """
+        # This comes first. Otherwise the app would say that the user is logged out,
+        # and log in again by itself at its next start.
+        if self.account is not None and not forget_account():
+            raise KeychainError("Couldn't delete the login from Keychain")
         self._cancel_login()
         self._drop_connection()
-        if self.account is not None:
-            forget_account()
         self.account = None
         self.rejected = False
         self._retry.set()

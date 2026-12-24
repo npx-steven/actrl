@@ -42,6 +42,9 @@ struct DevicePane: View {
         } message: {
             Text("This name shows in ACtrl and its notifications. Leave it empty to use the model name.")
         }
+        .onChange(of: model.logOutProblem) {
+            if let problem = model.logOutProblem { AccessibilityNotification.Announcement(problem.spoken).post() }
+        }
         // Keep names to 40 characters, unless the model's own name is longer.
         .onChange(of: newName) {
             let limit = max(40, model.device?.modelName.count ?? 0)
@@ -107,8 +110,9 @@ struct DevicePane: View {
     /// Being logged out isn't shown here, because the account below says it.
     private var problem: Problem? { model.connection == .loggedOut ? nil : model.connectionProblem }
 
-    /// Who is logged in.
+    /// Who is logged in, or why logging out didn't work.
     private var accountText: String {
+        if let problem = model.logOutProblem { return problem.spoken }
         if model.isLoggedIn { return "Signed in as \(model.account?.email ?? "")" }
         // GE ended the login, not the user.
         if model.account != nil, let problem = model.connectionProblem { return "\(problem.advice) Log in again." }
