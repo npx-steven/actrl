@@ -30,14 +30,11 @@ It works through SmartHQ, GE's own service, so you need a SmartHQ account with y
 
 You need:
 
-- A Mac with macOS 14 or later, with Apple silicon or Intel.
+- A Mac with macOS 14 or later, with Apple silicon or Intel. The Intel version hasn't been tried on
+  a real Intel Mac yet.
 - A GE air conditioner that you can already control in the SmartHQ phone app. If you can't yet,
   add it there first.
 - The email and password of that SmartHQ account.
-
-> [!IMPORTANT]
-> There is no download yet, so steps 1 to 3 don't work until the first release. Until then,
-> [build ACtrl yourself](#building-from-source) and continue with step 4.
 
 1. Download the disk image from the [latest release](https://github.com/npx-steven/actrl/releases/latest):
    `ACtrl-arm64.dmg` for Apple silicon (M1 or later), or `ACtrl-x86_64.dmg` for Intel.
@@ -162,8 +159,10 @@ and Swift comments follow [Swift's guidelines](https://www.swift.org/documentati
 
 1. Set the version in `pyproject.toml`, run `uv lock`, then commit and push both files.
 2. To try the build, run the Release workflow by hand on GitHub's Actions page. That publishes nothing.
-3. Push a tag with the same version, such as `v1.0`. GitHub builds the app for both kinds of Mac and
-   publishes the release.
+3. On GitHub's Releases page, draft a release with the same version as its tag, such as `v1.0`, and
+   save it as a draft.
+4. Push that tag. GitHub builds the app for both kinds of Mac and adds the disk images to the draft.
+5. Try the disk images, then publish the draft.
 
 </details>
 
