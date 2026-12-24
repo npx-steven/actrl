@@ -1,5 +1,6 @@
-# Push a version tag (for example v1.0) to build the app and publish a release.
-# Run it by hand on the Actions page to only try the build: that publishes nothing.
+# Push a version tag (for example v1.0) to build the app and add the disk images to
+# the release with that tag. Save that release as a draft first, and publish it after.
+# Run this by hand on the Actions page to only try the build.
 name: Release
 
 on:
@@ -29,7 +30,7 @@ jobs:
           path: dist/*.dmg
           if-no-files-found: error
 
-  publish:
+  add-to-release:
     needs: build
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -40,6 +41,6 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" dist/*.dmg --repo "$GITHUB_REPOSITORY" --generate-notes
+      - run: gh release upload "$GITHUB_REF_NAME" dist/*.dmg --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
