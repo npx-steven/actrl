@@ -1,6 +1,6 @@
 [project]
 name = "ge-ac"
-version = "1.0"
+version = "1.0.1"
 description = "The Python helper behind ACtrl, a Mac menu bar app for GE air conditioners"
 readme = "README.md"
 license = "MIT"
