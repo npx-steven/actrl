@@ -75,6 +75,48 @@ struct AppModelTests {
         #expect(model.state.mode == .dry && model.state.fan == .low)
     }
 
+    @Test func turningOffAfterAFailureLeavesOnlyThat() async {
+        client.refusal = .noAnswer
+        model.pick(.dry)
+        model.togglePower()
+        await eventually { client.commands.count == 2 && model.status == .failed }
+        #expect(model.problem?.title == "Couldn’t turn off the AC")
+        client.refusal = nil
+        model.tryAgain()
+        await eventually { model.status == .connected }
+        #expect(client.commands.last == .set(Changes(on: false)), "the helper refuses anything next to it")
+        #expect(!model.isOn)
+    }
+
+    @Test func aFailedTemperatureIsLeftOutOfAModeWithoutOne() async {
+        client.refusal = .noAnswer
+        _ = model.stepTarget(by: 1)
+        model.pick(.dry)  // sends the temperature first
+        await eventually { client.commands.count == 2 && model.status == .failed }
+        client.refusal = nil
+        model.tryAgain()
+        await eventually { model.status == .connected }
+        #expect(client.commands.last == .set(Changes(mode: .dry)))
+    }
+
+    @Test func tryAgainWaitsForTheConnection() async {
+        client.refusal = .unreachable
+        model.pick(.dry)
+        await eventually { model.status == .failed }
+        #expect(model.canSolveProblem)
+        client.connect(.connecting)
+        #expect(model.problem?.title == "Couldn’t switch to Dry mode")
+        #expect(!model.canSolveProblem, "pressing it would do nothing")
+        client.connect(.offline)
+        #expect(model.canSolveProblem, "now it connects again")
+        client.connect(.connected)
+        #expect(model.canSolveProblem)
+        client.refusal = nil
+        model.tryAgain()
+        await eventually { model.status == .connected }
+        #expect(model.state.mode == .dry)
+    }
+
     @Test func aFailureCanBeClosedOrLeftBehind() async {
         client.refusal = .noAnswer
         model.pick(.dry)
