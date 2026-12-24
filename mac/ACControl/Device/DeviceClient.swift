@@ -40,7 +40,7 @@ struct DeviceError: Error, Equatable {
     /// - `wrongCode`: GE didn't accept the verification code.
     /// - `codeNotSent`: GE wants a code but couldn't send one.
     /// - `termsRequired`: The user has to accept new terms at GE first.
-    /// - `keychain`: macOS didn't let the helper save the login.
+    /// - `keychain`: macOS didn't let the helper save the login, or delete it.
     /// - `stopped`: The helper ended before it answered, or isn't running.
     /// - `other`: Anything else, such as a mistake in the app.
     enum Reason: String, Sendable {

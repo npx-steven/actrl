@@ -38,6 +38,11 @@ final class AppModel {
     /// Who is logged in, or nil.
     private(set) var account: Account?
 
+    /// Why logging out didn't work, or nil.
+    ///
+    /// It stays until the user tries again or the login ends in another way.
+    private(set) var logOutProblem: Problem?
+
     /// The AC as Settings shows it.
     ///
     /// It stays known after logging out.
@@ -269,8 +274,17 @@ final class AppModel {
 
     /// Forgets the SmartHQ account.
     ///
-    /// The result shows in ``connection``.
-    func logOut() { Task { try? await client.send(.logout) } }
+    /// The result shows in ``connection``, or in ``logOutProblem`` if it didn't work.
+    func logOut() {
+        logOutProblem = nil
+        Task {
+            do {
+                try await client.send(.logout)
+            } catch {
+                logOutProblem = Problem(logOutFailedBecause: (error as? DeviceError)?.reason ?? .other)
+            }
+        }
+    }
 
     /// Turns the AC on or off.
     func togglePower() { change(Changes(on: !isOn)) }
@@ -427,6 +441,7 @@ final class AppModel {
                 capabilities = nil
                 reported = ACState()
                 closeFailure()
+                logOutProblem = nil
             }
         case .account(let new): account = new
         case .needsCode: login.codeNeeded()

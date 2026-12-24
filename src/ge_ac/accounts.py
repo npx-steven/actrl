@@ -49,14 +49,26 @@ class Account:
 def load_account() -> Account | None:
     """Return the account that was logged in last, or None if there is none.
 
-    None can also mean that the Keychain can't be read.
+    None can also mean that the Keychain can't be read, or that the entry is
+    damaged. The next login then replaces it.
     """
     try:
         saved = keyring.get_password(SERVICE, ACCOUNT_KEY)
     except KeyringError as e:
         _LOGGER.warning("Couldn't read the saved login from Keychain: %s", e)
         return None
-    return Account(**json.loads(saved)) if saved else None
+    if not saved:
+        return None
+    try:
+        login = json.loads(saved)
+        account = Account(login["email"], login.get("region", "US"), token=login.get("token", ""))
+        if not all(type(text) is str for text in (account.email, account.region, account.token)):
+            raise TypeError("a value isn't text")
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as e:
+        # Only the kind of error: its text could contain part of the token.
+        _LOGGER.warning("The saved login in Keychain is damaged: %s", type(e).__name__)
+        return None
+    return account
 
 
 def save_account(account: Account) -> bool:
@@ -76,11 +88,20 @@ def save_account(account: Account) -> bool:
     return True
 
 
-def forget_account() -> None:
-    """Delete the saved account and its token from the Keychain."""
+def forget_account() -> bool:
+    """Delete the saved account and its token from the Keychain.
+
+    Returns:
+        Whether it is gone, which is also true if nothing was saved.
+    """
     try:
-        keyring.delete_password(SERVICE, ACCOUNT_KEY)
-    except PasswordDeleteError:
-        pass  # It wasn't saved.
+        try:
+            keyring.delete_password(SERVICE, ACCOUNT_KEY)
+        except PasswordDeleteError:
+            # Either nothing was saved or macOS refused. Only a look can tell.
+            if keyring.get_password(SERVICE, ACCOUNT_KEY) is not None:
+                raise
     except KeyringError as e:
         _LOGGER.warning("Couldn't delete the saved login from Keychain: %s", e)
+        return False
+    return True

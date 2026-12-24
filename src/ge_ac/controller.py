@@ -100,11 +100,7 @@ class WrongCodeError(GeAuthFailedError):
 
 
 class KeychainError(Exception):
-    """The login worked, but macOS didn't let us save it."""
-
-    def __init__(self) -> None:
-        """Set the message to log."""
-        super().__init__("Couldn't save the login to Keychain")
+    """macOS didn't let us save the login, or delete it."""
 
 
 class CommandRejectedError(Exception):
@@ -201,7 +197,7 @@ async def log_in(
                     on_bad_code(WrongCodeError(str(e)))
     account.token = token["refresh_token"]
     if not save_account(account):
-        raise KeychainError()
+        raise KeychainError("Couldn't save the login to Keychain")
 
 
 class AcController:
